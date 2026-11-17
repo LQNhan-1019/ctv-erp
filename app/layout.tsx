@@ -12,6 +12,7 @@ const inter = Inter({
 });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+const apiBase=(process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || 'http://localhost:8080').replace(/\/+$/,'');
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -20,6 +21,9 @@ export const metadata: Metadata = {
     template: '%s · CTV ERP',
   },
   description: 'Hệ thống ERP cho doanh nghiệp thương nhân phân phối.',
+  applicationName:'CTV ERP',
+  appleWebApp:{capable:true,title:'CTV ERP',statusBarStyle:'default'},
+  icons:{apple:[{url:`${apiBase}/api/app/branding/icon/192`,sizes:'192x192',type:'image/png'}]},
   openGraph: {
     title: 'CTV ERP — Điều hành phân phối',
     description: 'Điều hành phân phối, rõ từng nhịp vận hành.',

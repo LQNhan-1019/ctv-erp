@@ -26,11 +26,15 @@ export default function KpiWorkbookImportDialog({ month, onClose, onImported }: 
   const [error, setError] = useState('');
   const sequence = useRef(0);
   const eligible = preview ? preview.readyDailyCells + (mode === 'OVERWRITE' ? preview.existingDailyCells : 0) : 0;
-  const canCommit = Boolean(file && preview && preview.invalidItems === 0 && preview.totalMetrics > 0 && !busy);
+  const skipsAllChangedDailyCells = Boolean(preview && mode === 'SKIP_EXISTING'
+    && preview.readyDailyCells === 0 && preview.existingDailyCells > 0);
+  const canCommit = Boolean(file && preview && preview.invalidItems === 0 && preview.totalMetrics > 0
+    && !skipsAllChangedDailyCells && !busy);
   const blockedReason = !file ? 'Chưa chọn file'
     : !preview ? 'Chưa kiểm tra dữ liệu'
       : preview.invalidItems > 0 ? `Còn ${preview.invalidItems} lỗi cần sửa`
         : preview.totalMetrics === 0 ? 'Không tìm thấy chỉ tiêu để nạp'
+          : skipsAllChangedDailyCells ? `Có ${preview.existingDailyCells} ô khác dữ liệu đang lưu; chọn “Đồng bộ và ghi đè” để cập nhật`
           : '';
 
   async function inspect(nextFile: File, nextSheet = '') {
@@ -47,7 +51,7 @@ export default function KpiWorkbookImportDialog({ month, onClose, onImported }: 
   }
 
   function choose(next: File | null) {
-    sequence.current += 1; setFile(null); setPreview(null); setSheetName(''); setError('');
+    sequence.current += 1; setFile(null); setPreview(null); setSheetName(''); setError(''); setMode('SKIP_EXISTING');
     if (!next) return;
     if (!/\.(xlsx|xls)$/i.test(next.name) || next.size > 199 * 1024 * 1024) {
       setError('Chọn file .xlsx hoặc .xls dưới 200 MB.'); return;
@@ -72,10 +76,13 @@ export default function KpiWorkbookImportDialog({ month, onClose, onImported }: 
         <div className="daily-import-pane-title"><span>1</span><div><h3>Chọn nguồn dữ liệu</h3><p>Dùng đúng bố cục Workbook KPI đã thống nhất.</p></div></div>
         <div className="nova-info-note"><FileSpreadsheet/><span>ĐVT và Ti không bị gắn cứng. Hệ số quy đổi được đọc từ công thức Thành tiền trong từng dòng.</span></div>
         <GoogleSheetSourcePicker request={request} feature="PERFORMANCE_DAILY" disabled={Boolean(busy)} onResolved={async (workbook) => {
+          // Google Sheet is a synchronization source: changed cells should replace
+          // their older database values after the user reviews and confirms them.
+          setMode('OVERWRITE');
           const nextFile = resolvedSheetFile(workbook); await inspect(nextFile, workbook.sheetName ?? '');
         }}/>
         <label><span>File Excel</span><input type="file" accept=".xlsx,.xls" disabled={Boolean(busy)} onChange={(event) => choose(event.target.files?.[0] ?? null)}/></label>
-        <label><span>Khi dữ liệu đã tồn tại</span><select value={mode} disabled={Boolean(busy)} onChange={(event) => setMode(event.target.value as 'SKIP_EXISTING' | 'OVERWRITE')}><option value="SKIP_EXISTING">Giữ dữ liệu hiện có, chỉ thêm dữ liệu mới</option><option value="OVERWRITE">Ghi đè các giá trị khác theo file</option></select><small>Áp dụng cả số liệu ngày, MP, ĐVT, Ti và quỹ. Quỹ trống giữ nguyên; nếu chưa có quỹ thì khởi tạo 0. Muốn xóa giá trị quỹ, nhập rõ số 0.</small></label>
+        <label><span>Khi dữ liệu đã tồn tại</span><select value={mode} disabled={Boolean(busy)} onChange={(event) => setMode(event.target.value as 'SKIP_EXISTING' | 'OVERWRITE')}><option value="SKIP_EXISTING">Giữ dữ liệu hiện có, chỉ thêm dữ liệu mới</option><option value="OVERWRITE">Đồng bộ và ghi đè các giá trị khác</option></select><small>Nguồn Google Sheet tự chọn chế độ đồng bộ; hệ thống vẫn hiển thị khác biệt và hỏi xác nhận trước khi ghi. Áp dụng cả số liệu ngày, MP, ĐVT, Ti và quỹ.</small></label>
         {file && <div className="daily-import-file"><FileSpreadsheet/><span>{file.name}{sheetName ? ` · ${sheetName}` : ''}</span></div>}
         <button className="nova-button secondary daily-import-inspect" disabled={Boolean(busy) || !file} onClick={() => file && void inspect(file, sheetName)}>{busy === 'preview' ? 'Đang đọc và kiểm tra…' : 'Kiểm tra lại dữ liệu'}</button>
       </section>

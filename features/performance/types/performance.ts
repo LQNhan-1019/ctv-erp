@@ -155,6 +155,25 @@ export type LeaderKpiIndicator = {
   conversionValue: number | null;
   convertedAmount: number | null;
   dailyValues: Record<string, number>;
+  dailyAverage: number | null;
+  forecastMonth: number | null;
+  pacePercent: number | null;
+  paceStatus: 'ON_TRACK' | 'BEHIND' | 'FAR_BEHIND' | 'NO_DATA';
+  cumulativeValues: Record<string, number>;
+  planCumulativeValues: Record<string, number>;
+  forecastValues: Record<string, number>;
+  dailyPerformancePercent: Record<string, number>;
+  vsPreviousWorkday: Record<string, number>;
+  vsAverageWorkday: Record<string, number>;
+};
+export type LeaderKpiDailyComparison = {
+  day: number;
+  date: string;
+  dayType: 'WORKDAY' | 'WEEKEND' | 'HOLIDAY';
+  status: 'CONFIRMED' | 'PARTIAL' | 'MISSING';
+  values: Record<string, number>;
+  performancePercent: Record<string, number>;
+  averagePerformancePercent: number | null;
 };
 export type LeaderKpiSection = {
   code: string;
@@ -164,6 +183,7 @@ export type LeaderKpiSection = {
   allocatedFund: number | null;
   actualFund: number | null;
   fundCompletionRate: number | null;
+  dailyComparison: LeaderKpiDailyComparison[];
   indicators: LeaderKpiIndicator[];
 };
 export type LeaderKpiDashboard = {
@@ -175,6 +195,8 @@ export type LeaderKpiDashboard = {
   totalAllocatedFund: number | null;
   totalActualFund: number | null;
   totalFundCompletionRate: number | null;
+  defaultDay: number;
+  warnings: string[];
   sections: LeaderKpiSection[];
 };
 
@@ -237,6 +259,8 @@ export type KpiMetricResult = {
   targetGap: number;
   rewardAmount: number;
   dailyValues: Record<string, number>;
+  sourceExpression: string | null;
+  sourceAggregation: 'SUM' | 'LAST';
 };
 
 export type KpiUnitResult = {

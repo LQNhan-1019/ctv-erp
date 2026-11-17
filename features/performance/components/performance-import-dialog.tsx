@@ -13,6 +13,11 @@ const statusText: Record<DailyImportPreview['cells'][number]['status'], string> 
   READY: 'Sẵn sàng', EXISTING: 'Đã có dữ liệu', LOCKED: 'Đã khóa', INVALID: 'Ô lỗi', UNCHANGED: 'Không đổi',
 };
 
+function monthInLabel(label: string): number | null {
+  const match = /(?:^|[^\p{L}\p{N}])(?:th[aá]ng|thang|t)[\s._-]*(0?[1-9]|1[0-2])(?=$|[^\d])/iu.exec(label);
+  return match ? Number(match[1]) : null;
+}
+
 export default function PerformanceImportDialog({ month, onClose, onImported }: {
   month: string;
   onClose: () => void;
@@ -21,6 +26,8 @@ export default function PerformanceImportDialog({ month, onClose, onImported }: 
   const { request, download } = useAuth();
   const [file, setFile] = useState<File | null>(null);
   const [year, setYear] = useState(Number(month.slice(0, 4)));
+  const [importMonth, setImportMonth] = useState(month);
+  const [monthHint, setMonthHint] = useState('');
   const [mode, setMode] = useState<'SKIP_EXISTING' | 'OVERWRITE'>('SKIP_EXISTING');
   const [preview, setPreview] = useState<DailyImportPreview | null>(null);
   const [selectedSheet, setSelectedSheet] = useState('');
@@ -44,25 +51,29 @@ export default function PerformanceImportDialog({ month, onClose, onImported }: 
       setError('Chọn file .xlsx hoặc .xls theo giới hạn upload hệ thống (dưới 200 MB).'); return;
     }
     setFile(next);
-    void inspect(next, '', year);
+    const hinted = monthInLabel(next.name);
+    const chosen = hinted ? `${year}-${String(hinted).padStart(2, '0')}` : importMonth;
+    if (hinted) { setImportMonth(chosen); setMonthHint(`Tên file cho biết tháng ${hinted}; hãy kiểm tra kỳ nhập trước khi nạp.`); }
+    else setMonthHint('');
+    void inspect(next, '', chosen);
   }
 
   async function template() {
     setBusy('template'); setError('');
     try {
-      const blob = await download('/api/performance/data-entry/import/template?month=' + encodeURIComponent(month));
+      const blob = await download('/api/performance/data-entry/import/template?month=' + encodeURIComponent(importMonth));
       const url = URL.createObjectURL(blob); const link = document.createElement('a');
-      link.href = url; link.download = 'Mau-nhap-dashboard-' + month + '.xlsx'; link.click(); URL.revokeObjectURL(url);
+      link.href = url; link.download = 'Mau-nhap-dashboard-' + importMonth + '.xlsx'; link.click(); URL.revokeObjectURL(url);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không tải được mẫu'); }
     finally { setBusy(''); }
   }
 
-  async function inspect(nextFile: File | null = file, nextSheet = sourceSheet, nextYear = year) {
+  async function inspect(nextFile: File | null = file, nextSheet = sourceSheet, nextMonth = importMonth) {
     if (!nextFile) return;
     const current = ++sequence.current;
     setBusy('preview'); setError(''); setPreview(null); setSelectedSheet('');
     try {
-      const result = await previewDailyImport(request, nextFile, nextYear, `${nextYear}-${month.slice(5, 7)}`, nextSheet);
+      const result = await previewDailyImport(request, nextFile, Number(nextMonth.slice(0, 4)), nextMonth, nextSheet);
       if (current !== sequence.current) return;
       setPreview(result);
       setSelectedSheet(result.cells.find((cell) => cell.status === 'INVALID')?.sheet ?? result.cells[0]?.sheet ?? '');
@@ -74,7 +85,7 @@ export default function PerformanceImportDialog({ month, onClose, onImported }: 
     if (!file || !preview || preview.invalidCells || !eligible) return;
     if (mode === 'OVERWRITE' && preview.existingCells && !await appDialog.confirm('Ghi đè ' + preview.existingCells + ' ô số liệu đã có?')) return;
     setBusy('import'); setError('');
-    try { onImported(await importDailyWorkbook(request, file, year, mode, `${year}-${month.slice(5, 7)}`, sourceSheet)); }
+    try { onImported(await importDailyWorkbook(request, file, Number(importMonth.slice(0, 4)), mode, importMonth, sourceSheet)); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Không import được file'); }
     finally { setBusy(''); }
   }
@@ -85,10 +96,10 @@ export default function PerformanceImportDialog({ month, onClose, onImported }: 
       <section className="daily-import-pane daily-import-controls" aria-label="Tải file và import">
         <div className="daily-import-pane-title"><span>1</span><div><h3>Chọn dữ liệu</h3><p>File mẫu chuẩn hoặc bảng nhập liệu theo tháng.</p></div></div>
         <div className="nova-info-note"><FileSpreadsheet /><span>Chọn file hoặc Google Sheet, hệ thống tự đọc và kiểm tra. Sheet khác mẫu cũng dùng được khi chọn đúng sheet và tháng.</span></div>
-        <button className="nova-button secondary" disabled={Boolean(busy)} onClick={() => void template()}><Download />Tải mẫu tháng {month}</button>
-        <GoogleSheetSourcePicker request={request} feature="PERFORMANCE_DAILY" onResolved={async (workbook) => { const nextFile = resolvedSheetFile(workbook); const nextSheet = workbook.sheetName ?? ''; setFile(nextFile); setSourceSheet(nextSheet); await inspect(nextFile, nextSheet, year); }} />
+        <button className="nova-button secondary" disabled={Boolean(busy)} onClick={() => void template()}><Download />Tải mẫu tháng {importMonth}</button>
+        <GoogleSheetSourcePicker request={request} feature="PERFORMANCE_DAILY" onResolved={async (workbook, sourceName) => { const nextFile = resolvedSheetFile(workbook); const nextSheet = workbook.sheetName ?? ''; const hinted = monthInLabel(nextSheet) ?? monthInLabel(sourceName ?? '') ?? monthInLabel(nextFile.name); const chosen = hinted ? `${year}-${String(hinted).padStart(2, '0')}` : importMonth; setImportMonth(chosen); setMonthHint(hinted ? `Nguồn ${sourceName ?? nextFile.name} cho biết tháng ${hinted}; đã chọn kỳ ${chosen}.` : 'Tên nguồn/sheet không ghi tháng; hãy chọn đúng kỳ nhập trước khi nạp.'); setFile(nextFile); setSourceSheet(nextSheet); await inspect(nextFile, nextSheet, chosen); }} />
         <label><span>File Excel</span><input type="file" accept=".xlsx,.xls" disabled={Boolean(busy)} onChange={(event) => choose(event.target.files?.[0] ?? null)} /></label>
-        <label><span>Năm dữ liệu</span><input type="number" min={2000} max={2100} value={year} disabled={Boolean(busy)} onChange={(event) => { setYear(Number(event.target.value)); setPreview(null); setSelectedSheet(''); }} /><small>Bắt buộc khi tên sheet không chứa năm.</small></label>
+        <label><span>Tháng sẽ nhập vào hệ thống</span><input type="month" min="2000-01" max="2100-12" value={importMonth} disabled={Boolean(busy)} onChange={(event) => { if (!event.target.value) return; setImportMonth(event.target.value); setYear(Number(event.target.value.slice(0, 4))); setPreview(null); setSelectedSheet(''); setMonthHint('Đã đổi kỳ nhập; bấm Kiểm tra lại dữ liệu trước khi nạp.'); }} /><small>{monthHint || 'Kiểm tra tháng này, nhất là khi sheet có tên chung như Trang tính1.'}</small></label>
         <label><span>Khi ô đã tồn tại</span><select value={mode} disabled={Boolean(busy)} onChange={(event) => setMode(event.target.value as 'SKIP_EXISTING' | 'OVERWRITE')}><option value="SKIP_EXISTING">Bỏ qua dữ liệu đã có (an toàn)</option><option value="OVERWRITE">Ghi đè, trừ ngày bị khóa</option></select></label>
         {file && <div className="daily-import-file"><FileSpreadsheet /><span>{file.name}</span></div>}
         <button className="nova-button secondary daily-import-inspect" disabled={Boolean(busy) || !file || !Number.isInteger(year) || year < 2000 || year > 2100} onClick={() => void inspect()}>{busy === 'preview' ? 'Đang đọc và kiểm tra…' : 'Kiểm tra lại dữ liệu'}</button>

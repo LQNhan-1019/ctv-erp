@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
-    "build": "next build",
-    "pages:build": "next build",
+    "build": "node scripts/build-app.mjs",
+    "pages:build": "node scripts/build-app.mjs",
     "start": "next start",
     "lint": "eslint ."
   },

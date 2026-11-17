@@ -1,5 +1,5 @@
 import type { AuthorizedRequest } from '@/types/api';
-import type { AgentCommand, DeviceEmployeeOption, DeviceUpdateInput, EnrollmentToken, ItAlert, ItDashboard, ItDevice, ItEvent, ItPolicy, PolicyInput } from '../types/it-control';
+import type { AgentCommand, DeviceEmployeeOption, DeviceUpdateInput, EnrollmentToken, ItAlert, ItDashboard, ItDevice, ItEvent, ItPolicy, LibraryFile, LibraryGroup, LibraryGroupInput, PolicyInput } from '../types/it-control';
 
 export const getItDashboard = (request: AuthorizedRequest) =>
   request<ItDashboard>('/api/it/control/dashboard');
@@ -22,6 +22,23 @@ export const sendFileToDevice = (request: AuthorizedRequest, id: string, file: F
 };
 export const queueAgentUpdate = (request: AuthorizedRequest, id: string) =>
   request<AgentCommand>(`/api/it/control/devices/${id}/agent-update`, { method: 'POST' });
+export const queueDeviceLock = (request: AuthorizedRequest, id: string) =>
+  request<AgentCommand>(`/api/it/control/devices/${id}/lock`, { method: 'POST' });
+
+export const listLibraryGroups = (request: AuthorizedRequest) =>
+  request<LibraryGroup[]>('/api/it/control/library/groups');
+export const createLibraryGroup = (request: AuthorizedRequest, body: LibraryGroupInput) =>
+  request<LibraryGroup>('/api/it/control/library/groups', { method: 'POST', body });
+export const updateLibraryGroup = (request: AuthorizedRequest, id: string, body: LibraryGroupInput) =>
+  request<LibraryGroup>(`/api/it/control/library/groups/${id}`, { method: 'PUT', body });
+export const deleteLibraryGroup = (request: AuthorizedRequest, id: string) =>
+  request<void>(`/api/it/control/library/groups/${id}`, { method: 'DELETE' });
+export const uploadLibraryFile = (request: AuthorizedRequest, id: string, file: File) => {
+  const body = new FormData(); body.set('file', file);
+  return request<LibraryFile>(`/api/it/control/library/groups/${id}/files`, { method: 'POST', body });
+};
+export const deleteLibraryFile = (request: AuthorizedRequest, id: string) =>
+  request<void>(`/api/it/control/library/files/${id}`, { method: 'DELETE' });
 
 export const listItEvents = (request: AuthorizedRequest, deviceId = '', eventType = '', severity = '') => {
   const params = new URLSearchParams({ limit: '200' });

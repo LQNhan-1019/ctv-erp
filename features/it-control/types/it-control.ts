@@ -4,7 +4,9 @@ export type ItDevice = {
   ipAddress?: string; macAddress?: string; assignedEmployeeId?: string;
   assignedEmployeeName?: string; businessUnitId?: string; businessUnitName?: string;
   status: 'ENROLLED' | 'ONLINE' | 'OFFLINE' | 'DISABLED';
-  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'; lastSeenAt?: string;
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  riskReasons: Array<{ severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'; title: string; detail: string; occurredAt?: string }>;
+  lastSeenAt?: string;
   lastPolicySyncAt?: string; active: boolean; metadata: Record<string, unknown>;
 };
 
@@ -54,7 +56,7 @@ export type EnrollmentToken = {
 
 export type AgentCommand = {
   id: string; deviceId: string; deviceName: string;
-  commandType: 'DELIVER_FILE' | 'UPDATE_AGENT'; fileName: string; contentType: string;
+  commandType: 'DELIVER_FILE' | 'UPDATE_AGENT' | 'LOCK_SCREEN'; fileName: string; contentType: string;
   fileSizeBytes: number; fileSha256: string; note?: string; targetVersion?: string;
   status: 'PENDING' | 'DOWNLOADING' | 'COMPLETED' | 'FAILED' | 'EXPIRED';
   expiresAt: string; startedAt?: string; completedAt?: string;
@@ -62,3 +64,18 @@ export type AgentCommand = {
 };
 
 export type PolicyInput = Omit<ItPolicy, 'id' | 'businessUnitName' | 'deviceName' | 'createdAt' | 'updatedAt'>;
+
+export type LibraryAccess = {
+  id?: string; scopeType: 'ALL' | 'BUSINESS_UNIT' | 'DEVICE';
+  businessUnitId?: string | null; businessUnitName?: string;
+  deviceId?: string | null; deviceName?: string;
+};
+export type LibraryFile = {
+  id: string; groupId: string; fileName: string; contentType: string;
+  fileSizeBytes: number; fileSha256: string; version: number; updatedAt: string;
+};
+export type LibraryGroup = {
+  id: string; code: string; name: string; description?: string; active: boolean;
+  accesses: LibraryAccess[]; files: LibraryFile[]; createdAt: string; updatedAt: string;
+};
+export type LibraryGroupInput = Pick<LibraryGroup, 'code' | 'name' | 'description' | 'active' | 'accesses'>;

@@ -23,7 +23,7 @@ export default function GoogleSheetSourcePicker({ request, feature, disabled, on
   request: AuthorizedRequest;
   feature: GoogleSheetFeature;
   disabled?: boolean;
-  onResolved: (workbook: ResolvedGoogleSheet) => void | Promise<void>;
+  onResolved: (workbook: ResolvedGoogleSheet, sourceName?: string) => void | Promise<void>;
 }) {
   const [sources, setSources] = useState<GoogleSheetSource[]>([]);
   const [sourceId, setSourceId] = useState('');
@@ -59,7 +59,7 @@ export default function GoogleSheetSourcePicker({ request, feature, disabled, on
       setActiveSheet(name);
       setPage(0);
       setShowGrid(true);
-      await onResolved(feature === 'PERFORMANCE_DAILY' ? { ...result, sheetName: name || null } : result);
+      await onResolved(feature === 'PERFORMANCE_DAILY' ? { ...result, sheetName: name || null } : result, selectedSource?.name);
     }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Không đọc được Google Sheet'); }
     finally { setResolving(false); }
@@ -68,7 +68,7 @@ export default function GoogleSheetSourcePicker({ request, feature, disabled, on
   async function selectSheet(name: string) {
     if (!workbook) return;
     setActiveSheet(name); setPage(0); setError('');
-    try { if (feature === 'PERFORMANCE_DAILY') await onResolved({ ...workbook, sheetName: name }); }
+    try { if (feature === 'PERFORMANCE_DAILY') await onResolved({ ...workbook, sheetName: name }, selectedSource?.name); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Không kiểm tra được sheet'); }
   }
 

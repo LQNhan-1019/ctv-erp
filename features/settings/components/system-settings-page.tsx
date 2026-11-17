@@ -7,6 +7,7 @@ import { listSystemSettings, updateSystemSetting } from '../api/settings-api';
 import type { SystemSetting } from '../types/setting';
 import DashboardLayoutEditor from './dashboard-layout-editor';
 import ErpSelect from '@/components/ui/erp-select';
+import AppBrandingSettings from '@/features/pwa/components/app-branding-settings';
 
 const groupMetadata: Record<string, { label: string; description: string; icon: LucideIcon }> = {
   ORGANIZATION: { label: 'Thông tin doanh nghiệp', description: 'Thông tin pháp lý và liên hệ hiển thị xuyên suốt ERP.', icon: Building2 },
@@ -99,6 +100,7 @@ export default function SystemSettingsPage() {
         <div><span><Settings /></span><div><small>CẤU HÌNH ĐANG HOẠT ĐỘNG</small><b>{settings.length} mục thuộc {groups.length} nhóm</b></div></div>
         <div className={changedCount ? 'changed' : ''}><small>THAY ĐỔI CHƯA LƯU</small><b>{changedCount.toString().padStart(2, '0')}</b></div>
       </section>
+      <AppBrandingSettings canManage={canManage}/>
 
       {error && <div className="nova-panel-error"><span>{error}</span><button onClick={() => void load()}>Thử lại</button></div>}
       <section className="nova-settings-layout">

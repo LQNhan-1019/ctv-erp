@@ -116,7 +116,7 @@ export const saveKpiPeriod = (
   request: AuthorizedRequest,
   unitId: string,
   month: string,
-  body: { allocatedFund: number; metrics: { code: string; name: string; unitOfMeasure: string; conversionFactor: number; ratePerUnit: number; monthlyTarget: number; orderInUnit: number; active: boolean }[] },
+  body: { allocatedFund: number; metrics: { code: string; name: string; unitOfMeasure: string; conversionFactor: number; ratePerUnit: number; monthlyTarget: number; orderInUnit: number; active: boolean; sourceExpression: string | null; sourceAggregation: 'SUM' | 'LAST' }[] },
 ) => request<KpiPeriodConfiguration>(`/api/performance/kpi/admin/units/${unitId}/period?month=${encodeURIComponent(month)}`, { method: 'PUT', body });
 
 export const getKpiCatalog = (request: AuthorizedRequest, includeInactive = false) =>

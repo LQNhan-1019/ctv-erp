@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ApiClientError } from '@/lib/api/client';
 import { useAuth } from '../context/auth-context';
 import { useTheme } from '@/components/theme-provider';
+import AppInstallButton from '@/features/pwa/components/app-install-button';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -79,6 +80,7 @@ export default function LoginPage() {
           </form>
 
           <div className="nova-login-security"><ShieldCheck /><span>Kết nối được bảo vệ bằng JWT, CSRF và refresh token an toàn.</span></div>
+          <div className="mt-4 flex justify-center"><AppInstallButton/></div>
         </div>
         <footer>© 2026 CTV ERP · Phát triển độc quyền bởi CTV</footer>
       </section>

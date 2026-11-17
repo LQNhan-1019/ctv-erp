@@ -112,7 +112,7 @@ export default function PerformanceDashboard({ department }: { department?: KpiD
   const title = department === 'sales' ? 'Điều hành Kinh doanh' : department === 'accounting' ? 'Tài chính - Kế toán' : department === 'hr-admin' ? 'Hành chính Nhân sự' : 'Tổng quan điều hành';
 
   return <div className="nova-account-page executive-page kpi-readable-dashboard">
-    <header className="executive-header"><div><p className="nova-eyebrow">CTV · DASHBOARD KPI</p><h1>{title}</h1><span>MTD của từng đơn vị được đối chiếu MP từ nguồn nhập KPI hằng ngày.</span></div><div className="executive-controls"><DashboardPeriodPicker type="MONTH" value={month} allowedTypes={['MONTH']} onChange={(_, value) => setMonth(value)}/><button className="executive-refresh" type="button" onClick={refresh} disabled={loading}><RefreshCw size={17} className={loading ? 'spinning' : ''}/><span>Làm mới dữ liệu<small>{data?.dataThrough ?? 'Chưa có kỳ dữ liệu'}</small></span></button></div></header>
+    <header className="executive-header"><div><p className="nova-eyebrow">CTV · DASHBOARD KPI</p><h1>{title}</h1><span>MTD được tính realtime từ số liệu nghiệp vụ nhân viên nhập và đối chiếu với MP của từng đơn vị.</span></div><div className="executive-controls"><DashboardPeriodPicker type="MONTH" value={month} allowedTypes={['MONTH']} onChange={(_, value) => setMonth(value)}/><button className="executive-refresh" type="button" onClick={refresh} disabled={loading}><RefreshCw size={17} className={loading ? 'spinning' : ''}/><span>Làm mới dữ liệu<small>{data?.dataThrough ?? 'Chưa có kỳ dữ liệu'}</small></span></button></div></header>
 
     <nav className="executive-jump"><span>Xem nhanh</span><a href="#company">{department ? 'Tổng quan phòng ban' : 'Toàn công ty'}</a><a href="#monthly">Theo tháng</a>{!!departments.length && <a href="#departments">Phòng ban</a>}{!!regions.length && <a href="#regions">Khu vực</a>}{!!stations.length && <a href="#stations">CHXD</a>}{!!vehicles.length && <a href="#vehicles">Xe bồn</a>}</nav>
     {loading && <div className="performance-state"><span className="nova-session-spinner"/>Đang tính MTD, MP và tiền thưởng…</div>}
@@ -142,7 +142,7 @@ export default function PerformanceDashboard({ department }: { department?: KpiD
       {!!vehicles.length && <DashboardSection id="vehicles" eyebrow="ĐỘI XE BỒN" title="Hiệu suất vận tải" tone="amber" style={{ order: 100 }}><article className="executive-widget"><OperationsTable units={vehicles} title="Phương tiện"/></article></DashboardSection>}
       {!!stations.length && <DashboardSection id="stations" eyebrow="CỬA HÀNG XĂNG DẦU" title="Kết quả CHXD" tone="cyan" style={{ ...layoutStyle(dashboardLayout, 'people-summary'), order: 40 }}><article className="executive-widget"><OperationsTable units={stations} title="Cửa hàng"/></article></DashboardSection>}
 
-      <footer className="executive-footer" style={{ order: 110 }}><Gauge size={17}/><span>Số liệu từ cấu hình KPI tháng và thực tế theo ngày.</span><b>Quỹ thực tế {money(data?.totalActualFund ?? 0)} / {money(data?.totalAllocatedFund ?? 0)}</b></footer>
+      <footer className="executive-footer" style={{ order: 110 }}><Gauge size={17}/><span>Số liệu nguồn theo ngày → công thức KPI → kết quả dashboard; không nhập trực tiếp kết quả cuối.</span><b>Quỹ thực tế {money(data?.totalActualFund ?? 0)} / {money(data?.totalAllocatedFund ?? 0)}</b></footer>
     </>}
   </div>;
 }

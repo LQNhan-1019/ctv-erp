@@ -1,0 +1,5 @@
+/app-version.json
+  Cache-Control: no-store, max-age=0
+
+/erp-push-sw.js
+  Cache-Control: no-cache, max-age=0, must-revalidate

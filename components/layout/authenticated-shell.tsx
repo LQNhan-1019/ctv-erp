@@ -9,6 +9,7 @@ import { listMyNavigation } from '@/features/navigation/api/navigation-api';
 import type { NavigationItem } from '@/features/navigation/types/navigation';
 import { useTheme } from '@/components/theme-provider';
 import NotificationCenter from '@/components/layout/notification-center';
+import AppInstallButton from '@/features/pwa/components/app-install-button';
 import { getNotificationSummary, removePushSubscription, type NotificationSummary } from '@/features/notifications/api/notification-api';
 
 type ShellLink = { href: string; label: string; icon: LucideIcon; code?: string };
@@ -37,6 +38,7 @@ const routeMap: Record<string, string> = {
   '/admin/documents': '/admin/documents',
   '/admin/work-items': '/admin/work-items',
   '/it/control': '/it/control',
+  '/workflow': '/workflow',
 };
 
 const iconByCode: Record<string, LucideIcon> = {
@@ -61,6 +63,7 @@ const iconByCode: Record<string, LucideIcon> = {
   NAV_ADMIN_EXPENSES: Database,
   NAV_ADMIN_DOCUMENTS: CalendarDays,
   NAV_ADMIN_WORK: ClipboardList,
+  NAV_APPROVAL_WORKFLOW: ClipboardList,
   NAV_IT_ENDPOINT_CONTROL: MonitorCog,
 };
 
@@ -86,6 +89,7 @@ const pageHeadings: Record<string, { eyebrow: string; title: string }> = {
   '/admin/expenses': { eyebrow: 'HÀNH CHÍNH NHÂN SỰ', title: 'Tổng hợp chi phí hành chính' },
   '/admin/documents': { eyebrow: 'HÀNH CHÍNH NHÂN SỰ', title: 'Quản lý thời hạn giấy tờ' },
   '/admin/work-items': { eyebrow: 'HÀNH CHÍNH NHÂN SỰ', title: 'Quản lý công việc' },
+  '/workflow': { eyebrow: 'QUY TRÌNH NỘI BỘ', title: 'Quy trình trình ký' },
   '/it/control': { eyebrow: 'KIỂM SOÁT CNTT', title: 'Kiểm soát máy tính nội bộ' },
 };
 
@@ -142,6 +146,7 @@ function fallbackGroups(permissions: string[]): ShellGroup[] {
   if (permissions.includes('ADMIN.EXPENSE.VIEW')) humanResources.push({ href: '/admin/expenses', label: 'Chi phí hành chính', icon: Database });
   if (permissions.includes('ADMIN.DOCUMENT.VIEW')) humanResources.push({ href: '/admin/documents', label: 'Hồ sơ & thời hạn', icon: CalendarDays });
   if (permissions.includes('ADMIN.WORK.VIEW')) humanResources.push({ href: '/admin/work-items', label: 'Quản lý công việc', icon: ClipboardList, code: 'NAV_ADMIN_WORK' });
+  if (permissions.includes('WORKFLOW.VIEW')) humanResources.push({ href: '/workflow', label: 'Quy trình trình ký', icon: ClipboardList, code: 'NAV_APPROVAL_WORKFLOW' });
   if (permissions.includes('IT.CONTROL.VIEW')) informationTechnology.push({ href: '/it/control', label: 'Kiểm soát máy tính', icon: MonitorCog, code: 'NAV_IT_ENDPOINT_CONTROL' });
 
   const dashboard: ShellLink[] = [];
@@ -295,7 +300,7 @@ export default function AuthenticatedShell({ children }: { children: React.React
         <header className="nova-admin-topbar">
           <button className="nova-mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Mở menu" aria-expanded={mobileOpen} aria-controls="nova-primary-navigation"><Menu /></button>
           <div><p>{heading.eyebrow}</p><b>{heading.title}</b></div>
-          <div className="nova-admin-actions"><NotificationCenter summary={notificationSummary} refreshSummary={refreshNotificationSummary} /><button className="nova-theme-toggle" type="button" onClick={toggleTheme} title="Chuyển chế độ màu" aria-label="Chuyển chế độ màu"><span className="snow-theme-icon-light"><Moon /></span><span className="snow-theme-icon-dark"><Sun /></span></button><span aria-label={`Tài khoản ${user.username}`}>{initials}</span></div>
+          <div className="nova-admin-actions"><AppInstallButton compact/><NotificationCenter summary={notificationSummary} refreshSummary={refreshNotificationSummary} /><button className="nova-theme-toggle" type="button" onClick={toggleTheme} title="Chuyển chế độ màu" aria-label="Chuyển chế độ màu"><span className="snow-theme-icon-light"><Moon /></span><span className="snow-theme-icon-dark"><Sun /></span></button><span aria-label={`Tài khoản ${user.username}`}>{initials}</span></div>
         </header>
         <main id="main-content" className="nova-admin-content" tabIndex={-1} ref={contentRef}>{children}</main>
       </section>

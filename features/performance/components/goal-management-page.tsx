@@ -22,6 +22,8 @@ type MetricDraft = {
   monthlyTarget: string;
   measurementUnitId: string;
   rewardRateId: string;
+  sourceExpression: string;
+  sourceAggregation: 'SUM' | 'LAST';
   orderInUnit: number;
   active: boolean;
 };
@@ -38,6 +40,7 @@ function number(value: number, digits = 2) {
 function emptyMetrics(catalog: KpiCatalog | null): MetricDraft[] {
   return [1, 2, 3].map((order) => ({
     code: '', name: '', monthlyTarget: '', orderInUnit: order, active: true,
+    sourceExpression: '', sourceAggregation: 'SUM',
     measurementUnitId: catalog?.measurementUnits[0]?.id ?? '',
     rewardRateId: catalog?.rewardRates[0]?.id ?? '',
   }));
@@ -50,6 +53,8 @@ function toDrafts(metrics: KpiMetricResult[], catalog: KpiCatalog): MetricDraft[
     monthlyTarget: String(metric.monthlyTarget),
     orderInUnit: metric.orderInUnit,
     active: true,
+    sourceExpression: metric.sourceExpression ?? '',
+    sourceAggregation: metric.sourceAggregation ?? 'SUM',
     measurementUnitId: catalog.measurementUnits.find((item) =>
       item.name === metric.unitOfMeasure && Number(item.conversionFactor) === Number(metric.conversionFactor))?.id
       ?? catalog.measurementUnits[0]?.id ?? '',
@@ -130,6 +135,8 @@ export default function GoalManagementPage() {
         code: draft.code, name: draft.name.trim(), unitOfMeasure: measurement.name,
         conversionFactor: measurement.conversionFactor, ratePerUnit: reward.ratePerUnit,
         monthlyTarget: target, orderInUnit: draft.orderInUnit, active: draft.active,
+        sourceExpression: draft.sourceExpression.trim() || null,
+        sourceAggregation: draft.sourceAggregation,
       };
     });
     const fund = Number(allocatedFund);
@@ -154,7 +161,7 @@ export default function GoalManagementPage() {
     <section className="performance-toolbar kpi-goal-toolbar">
       <label><span>Đơn vị / phòng ban</span><ErpSelect value={unitId} options={availableUnits.map((item) => ({ value: item.id, label: item.name }))} onChange={(value) => { setLoading(true); setError(''); setUnitId(value); }}/></label>
       {canManage && <label><span>Quỹ phân bổ</span><input inputMode="decimal" value={allocatedFund} onChange={(event) => setAllocatedFund(event.target.value)} /></label>}
-      <div className="performance-legend"><span><i className="dot green"/>Nguồn dữ liệu: KPI theo ngày</span><span><i className="dot gray"/>{dashboard?.dataThrough ? `Đến ${dashboard.dataThrough}` : 'Chưa có dữ liệu'}</span></div>
+      <div className="performance-legend"><span><i className="dot green"/>Nguồn dữ liệu: số liệu nghiệp vụ theo ngày</span><span><i className="dot gray"/>{dashboard?.dataThrough ? `Đến ${dashboard.dataThrough}` : 'Chưa có dữ liệu'}</span></div>
     </section>
 
     {message && <div className="performance-success"><Check/>{message}</div>}
@@ -181,12 +188,14 @@ export default function GoalManagementPage() {
           <label className="goal-unit"><span>ĐVT</span><ErpSelect value={draft.measurementUnitId} disabled={saving} options={(catalog?.measurementUnits ?? []).filter((option) => option.active).map((option) => ({ value: option.id, label: `${option.name} · hệ số ${number(option.conversionFactor, 6)}` }))} onChange={(value) => patchMetric(draft.orderInUnit, { measurementUnitId: value })}/></label>
           <label className="goal-rate"><span>Ti</span><ErpSelect value={draft.rewardRateId} disabled={saving} options={(catalog?.rewardRates ?? []).filter((option) => option.active).map((option) => ({ value: option.id, label: `${option.name} · ${number(option.ratePerUnit, 6)}` }))} onChange={(value) => patchMetric(draft.orderInUnit, { rewardRateId: value })}/></label>
           <div className="kpi-goal-preview"><span>Công thức</span><b>{reward && measurement ? `${number(reward.ratePerUnit, 6)} × MTD ÷ ${number(measurement.conversionFactor, 6)}` : 'Chọn ĐVT và Ti'}</b></div>
+          <label className="goal-source"><span>Công thức lấy số liệu nguồn</span><input value={draft.sourceExpression} disabled={saving} placeholder="Ví dụ [HR_COMPLETED_WORK_ITEMS] hoặc [FIN_COMPANY_REVENUE]" onChange={(event) => patchMetric(draft.orderInUnit, { sourceExpression: event.target.value })}/><small>Dùng mã chỉ số nguồn trong dấu [ ]. Dashboard tính lại theo từng ngày, không lưu kết quả cuối.</small></label>
+          <label className="goal-aggregation"><span>Tổng hợp MTD</span><ErpSelect value={draft.sourceAggregation} disabled={saving} options={[{ value: 'SUM', label: 'Cộng các ngày (SUM)' }, { value: 'LAST', label: 'Giá trị gần nhất (LAST)' }]} onChange={(value) => patchMetric(draft.orderInUnit, { sourceAggregation: value as 'SUM' | 'LAST' })}/></label>
         </article>;
       })}
       {!viewMetrics.length && <div className="performance-empty"><BookOpen/><h2>Chưa có cấu hình KPI tháng này</h2><p>{canManage ? 'Chọn đơn vị và khai báo ba chỉ tiêu để bắt đầu.' : 'Quản trị viên chưa thiết lập mục tiêu cho kỳ được chọn.'}</p></div>}
     </div>}
 
-    {canManage && !loading && <footer className="kpi-goal-actions"><span><Database/>Mỗi tháng lưu riêng MP, ĐVT, Ti và quỹ; sửa danh mục không làm thay đổi lịch sử.</span><button className="nova-button primary" disabled={saving || !unitId} onClick={() => void save().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'Dữ liệu không hợp lệ'))}><Save/>{saving ? 'Đang lưu…' : 'Lưu cấu hình tháng'}</button></footer>}
+    {canManage && !loading && <footer className="kpi-goal-actions"><span><Database/>Mỗi tháng lưu riêng MP, ĐVT, Ti, công thức nguồn và quỹ; dashboard chỉ đọc kết quả tính realtime.</span><button className="nova-button primary" disabled={saving || !unitId} onClick={() => void save().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'Dữ liệu không hợp lệ'))}><Save/>{saving ? 'Đang lưu…' : 'Lưu cấu hình tháng'}</button></footer>}
     {catalogOpen && catalog && <KpiCatalogDialog request={request} catalog={catalog} onChange={setCatalog} onClose={() => setCatalogOpen(false)}/>} 
   </div>;
 }

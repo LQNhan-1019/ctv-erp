@@ -1,6 +1,5 @@
-import AuthenticatedShell from '@/components/layout/authenticated-shell';
-import KpiBonusEntryPage from '@/features/performance/components/kpi-bonus-entry-page';
+import { redirect } from 'next/navigation';
 
 export default function Page() {
-  return <AuthenticatedShell><KpiBonusEntryPage/></AuthenticatedShell>;
+  redirect('/performance/data-entry');
 }

@@ -1,3 +1,16 @@
+self.addEventListener('activate', event => {
+  event.waitUntil(self.clients.claim());
+});
+
+// Navigation stays network-first. Sensitive ERP responses are never cached on the device.
+self.addEventListener('fetch', event => {
+  if (event.request.mode !== 'navigate') return;
+  event.respondWith(fetch(event.request).catch(() => new Response(
+    '<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CTV ERP ngoại tuyến</title><body style="font:16px system-ui;padding:32px;max-width:420px;margin:auto"><h1>Chưa có kết nối</h1><p>Kiểm tra mạng rồi mở lại CTV ERP. Dữ liệu nội bộ không được lưu ngoại tuyến trên thiết bị.</p><button style="padding:12px 18px" onclick="location.reload()">Thử lại</button></body></html>',
+    {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}}
+  )));
+});
+
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = {}; }

@@ -1,10 +1,10 @@
 'use client';
 
-import { Calculator, Check, CircleHelp, FlaskConical, RefreshCw, RotateCcw, Save, Search, TriangleAlert } from 'lucide-react';
+import { Calculator, Check, CircleHelp, Copy, FlaskConical, RefreshCw, Save, Search, Trash2, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/features/auth/context/auth-context';
 import { appDialog } from '@/lib/ui/app-dialog';
-import { listDashboardFormulas, listKpiFormulaRules, previewDashboardFormula, resetDashboardFormula, resetKpiFormulaRule, saveDashboardFormula, saveKpiFormulaRule } from '../api/performance-api';
+import { copyDashboardFormulas, listDashboardFormulas, listKpiFormulaRules, previewDashboardFormula, resetDashboardFormula, resetKpiFormulaRule, saveDashboardFormula, saveKpiFormulaRule } from '../api/performance-api';
 import type { DashboardFormula, DashboardFormulaInput, KpiFormulaRule } from '../types/performance';
 
 type Draft = DashboardFormulaInput;
@@ -17,6 +17,12 @@ const unitLabel: Record<string, string> = {
 function currentMonth() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function previousMonth(value: string) {
+  const [year, month] = value.split('-').map(Number);
+  const previous = month === 1 ? 12 : month - 1;
+  return String(month === 1 ? year - 1 : year) + '-' + String(previous).padStart(2, '0');
 }
 
 function toDraft(item: DashboardFormula): Draft {
@@ -43,6 +49,7 @@ export default function FormulaManagementPage() {
   const [month, setMonth] = useState(currentMonth);
   const [items, setItems] = useState<DashboardFormula[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [referenceSelections, setReferenceSelections] = useState<Record<string, string>>({});
   const [kpiRules, setKpiRules] = useState<KpiFormulaRule[]>([]);
   const [kpiRuleDrafts, setKpiRuleDrafts] = useState<Record<string, KpiRuleDraft>>({});
   const [query, setQuery] = useState('');
@@ -97,6 +104,34 @@ export default function FormulaManagementPage() {
     setDrafts(current => ({ ...current, [metricId]: { ...current[metricId], ...value } }));
   }
 
+  async function applyMetricReference(item: DashboardFormula, metricCode: string) {
+    const draft = drafts[item.metricId];
+    if (!draft) return;
+    const existingExpression = draft.mode === 'CUSTOM' ? draft.customExpression?.trim() ?? '' : '';
+    const needsPlus = existingExpression.length > 0 && !/[+\-*\/(,]\s*$/.test(existingExpression);
+    const nextExpression = !existingExpression || existingExpression.toUpperCase() === 'INPUT'
+      ? `[${metricCode}]`
+      : `${existingExpression}${needsPlus ? ' + ' : ' '}[${metricCode}]`;
+    const nextDraft: Draft = {
+      ...draft,
+      mode: 'CUSTOM',
+      customExpression: nextExpression,
+      enabled: true,
+    };
+
+    setDrafts(current => ({ ...current, [item.metricId]: nextDraft }));
+    setWorking(`save:${item.metricId}`); setError(''); setMessage('');
+    try {
+      const saved = await saveDashboardFormula(request, item.metricId, month, nextDraft);
+      setItems(current => current.map(metric => metric.metricId === saved.metricId ? saved : metric));
+      setDrafts(current => ({ ...current, [saved.metricId]: toDraft(saved) }));
+      setReferenceSelections(current => ({ ...current, [saved.metricId]: '' }));
+      setMessage(`Đã lưu và tính “${saved.metricName}”: ${formatValue(saved.previewValue, saved.roundingScale)} ${unitLabel[saved.measurementUnit] ?? saved.measurementUnit}.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể lưu và tính công thức');
+    } finally { setWorking(''); }
+  }
+
   function patchKpiRule(key: string, value: Partial<KpiRuleDraft>) {
     setKpiRuleDrafts(current => ({ ...current, [key]: { ...current[key], ...value } }));
   }
@@ -115,15 +150,30 @@ export default function FormulaManagementPage() {
     finally { setWorking(''); }
   }
 
-  async function resetKpiRule(item: KpiFormulaRule) {
-    if (!await appDialog.confirm(`Khôi phục công thức chuẩn cho “${item.name}”?`)) return;
+  async function deleteCustomKpiRule(item: KpiFormulaRule) {
+    if (item.mode !== 'CUSTOM') return;
+    if (!await appDialog.confirm(`Xóa công thức tùy chỉnh đã lưu của “${item.name}”? Quy tắc trở về công thức chuẩn; thay đổi chưa lưu trên thẻ này sẽ bị bỏ.`)) return;
     setWorking(`kpi-reset:${item.key}`); setError(''); setMessage('');
     try {
       const saved = await resetKpiFormulaRule(request, item.key);
       setKpiRules(current => current.map(rule => rule.key === saved.key ? saved : rule));
       setKpiRuleDrafts(current => ({ ...current, [saved.key]: toKpiRuleDraft(saved) }));
-      setMessage(`Đã khôi phục công thức chuẩn cho “${saved.name}”.`);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể khôi phục công thức KPI'); }
+      setMessage(`Đã xóa công thức tùy chỉnh của “${saved.name}”; công thức chuẩn đang được dùng.`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể xóa công thức KPI tùy chỉnh'); }
+    finally { setWorking(''); }
+  }
+
+  async function copyPreviousFormulas() {
+    const sourceMonth = previousMonth(month);
+    if (!await appDialog.confirm('Sao chép toàn bộ công thức tháng ' + sourceMonth + ' sang ' + month + '? Công thức đã có ở tháng đích sẽ được ghi đè.')) return;
+    setWorking('copy-all'); setError(''); setMessage('');
+    try {
+      const result = await copyDashboardFormulas(request, sourceMonth, month);
+      setMessage('Đã áp dụng công thức cho ' + (result.copiedCount + result.defaultedCount) + ' chỉ số tháng ' + month + ': ' +
+        result.copiedCount + ' công thức lấy từ ' + sourceMonth +
+        (result.defaultedCount ? '; ' + result.defaultedCount + ' chỉ số mới giữ công thức hiện có.' : '.'));
+      await load();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể sao chép công thức'); }
     finally { setWorking(''); }
   }
 
@@ -145,21 +195,22 @@ export default function FormulaManagementPage() {
     if (draft.mode === 'CUSTOM' && !draft.customExpression?.trim()) { setError('Công thức tùy chỉnh không được để trống.'); return; }
     setWorking(`save:${item.metricId}`); setError(''); setMessage('');
     try {
-      await saveDashboardFormula(request, item.metricId, { ...draft, name: draft.name.trim(), description: draft.description?.trim() || null, customExpression: draft.customExpression?.trim() || null });
+      await saveDashboardFormula(request, item.metricId, month, { ...draft, name: draft.name.trim(), description: draft.description?.trim() || null, customExpression: draft.customExpression?.trim() || null });
       setMessage(`Đã lưu công thức cho “${item.metricName}”. Dashboard sẽ dùng cấu hình mới ngay.`);
       await load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể lưu công thức'); }
     finally { setWorking(''); }
   }
 
-  async function reset(item: DashboardFormula) {
-    if (!await appDialog.confirm(`Khôi phục công thức chuẩn cho “${item.metricName}”? Công thức tùy chỉnh hiện tại sẽ bị xóa.`)) return;
+  async function deleteCustomFormula(item: DashboardFormula) {
+    if (item.mode !== 'CUSTOM') return;
+    if (!await appDialog.confirm(`Xóa công thức tùy chỉnh đã lưu của “${item.metricName}” trong tháng ${month}? Sau khi xóa, chỉ số trở về công thức chuẩn và thay đổi chưa lưu trên thẻ này sẽ bị bỏ.`)) return;
     setWorking(`reset:${item.metricId}`); setError(''); setMessage('');
     try {
-      await resetDashboardFormula(request, item.metricId);
-      setMessage(`Đã khôi phục công thức chuẩn cho “${item.metricName}”.`);
+      await resetDashboardFormula(request, item.metricId, month);
+      setMessage(`Đã xóa công thức tùy chỉnh của “${item.metricName}” trong tháng ${month}; công thức chuẩn đang được dùng.`);
       await load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể khôi phục công thức chuẩn'); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể xóa công thức tùy chỉnh'); }
     finally { setWorking(''); }
   }
 
@@ -171,7 +222,7 @@ export default function FormulaManagementPage() {
 
     <section className="formula-guide">
       <div><Calculator/><span><b>Biến dữ liệu</b><code>INPUT</code> là số liệu gốc; <code>TARGET</code> là mục tiêu tháng.</span></div>
-      <div><CircleHelp/><span><b>Tham chiếu chỉ số</b>Dùng dạng <code>[SALES_COMPANY_VOLUME]</code>.</span></div>
+      <div><CircleHelp/><span><b>Tham chiếu chỉ số</b>Chọn dòng dữ liệu trong từng công thức để chèn mã tự động.</span></div>
       <div><FlaskConical/><span><b>Hàm hỗ trợ</b><code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code>, <code>ROUND</code>, <code>DIV</code>, <code>PERCENT</code>, <code>CLAMP</code>.</span></div>
     </section>
 
@@ -179,6 +230,7 @@ export default function FormulaManagementPage() {
       <label className="formula-search"><span>Tìm công thức</span><div><Search/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Mã chỉ số, tên, phòng ban…"/></div></label>
       <label><span>Phòng ban</span><select value={department} onChange={event => setDepartment(event.target.value)}><option value="ALL">Tất cả phòng ban</option>{departments.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
       <label><span>Trạng thái</span><select value={status} onChange={event => setStatus(event.target.value as typeof status)}><option value="ALL">Tất cả</option><option value="ENABLED">Đang áp dụng</option><option value="DISABLED">Chưa áp dụng</option></select></label>
+      {canManage && <button className="nova-button secondary" onClick={() => void copyPreviousFormulas()} disabled={Boolean(working) || loading}><Copy/>{working === 'copy-all' ? 'Đang sao chép…' : 'Sao chép công thức từ tháng trước'}</button>}
       <button className="nova-button secondary" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? 'spinning' : ''}/>Tải lại</button>
     </div>
 
@@ -201,7 +253,7 @@ export default function FormulaManagementPage() {
             <label className="wide"><span>Biểu thức</span><textarea spellCheck={false} disabled={!canManage || busy || draft.mode === 'STANDARD'} value={expression} onChange={event => patchKpiRule(item.key, { customExpression: event.target.value })}/><small>Biến cho phép: {item.availableVariables.join(', ')}</small></label>
             <label className="wide"><span>Mô tả nghiệp vụ</span><input disabled={!canManage || busy} value={draft.description ?? ''} onChange={event => patchKpiRule(item.key, { description: event.target.value })}/></label>
           </div>
-          {canManage && <footer><button className="nova-button secondary" disabled={busy} onClick={() => void resetKpiRule(item)}><RotateCcw/>Dùng chuẩn</button><button className="nova-button primary" disabled={busy} onClick={() => void saveKpiRule(item)}><Save/>{working === `kpi-save:${item.key}` ? 'Đang lưu…' : 'Lưu quy tắc'}</button></footer>}
+          {canManage && <footer><button className="nova-button danger" title={item.mode === 'CUSTOM' ? 'Xóa công thức tùy chỉnh đã lưu' : 'Không có công thức tùy chỉnh để xóa'} disabled={busy || item.mode !== 'CUSTOM'} onClick={() => void deleteCustomKpiRule(item)}><Trash2/>Xóa công thức</button><button className="nova-button primary" disabled={busy} onClick={() => void saveKpiRule(item)}><Save/>{working === `kpi-save:${item.key}` ? 'Đang lưu…' : 'Lưu quy tắc'}</button></footer>}
         </article>;
       })}</div>
     </section>}
@@ -210,6 +262,9 @@ export default function FormulaManagementPage() {
       {visible.map(item => {
         const draft = drafts[item.metricId];
         if (!draft) return null;
+        const referenceOptions = items.filter(option => option.metricId !== item.metricId);
+        const selectedReference = referenceOptions.find(option => option.metricId === referenceSelections[item.metricId]);
+        const selectedReferenceId = selectedReference?.metricId ?? '';
         const expression = draft.mode === 'STANDARD' ? item.standardExpression : draft.customExpression ?? '';
         const busy = working.endsWith(item.metricId);
         return <article className={`formula-card ${draft.enabled ? 'enabled' : ''}`} key={item.metricId}>
@@ -220,9 +275,10 @@ export default function FormulaManagementPage() {
             <label><span>Làm tròn</span><select disabled={!canManage || busy} value={draft.roundingScale} onChange={event => patch(item.metricId, { roundingScale: Number(event.target.value) })}>{[0,1,2,3,4,5,6].map(value => <option key={value} value={value}>{value} chữ số</option>)}</select></label>
             <label className="formula-switch"><span>Áp dụng</span><button type="button" role="switch" aria-checked={draft.enabled} disabled={!canManage || busy} className={draft.enabled ? 'on' : ''} onClick={() => patch(item.metricId, { enabled: !draft.enabled })}><i/><b>{draft.enabled ? 'Đang bật' : 'Đang tắt'}</b></button></label>
             <label className="wide"><span>Mô tả nghiệp vụ</span><input disabled={!canManage || busy} value={draft.description ?? ''} onChange={event => patch(item.metricId, { description: event.target.value })} placeholder="Giải thích nguồn số liệu và ý nghĩa công thức"/></label>
-            <label className="wide"><span>{draft.mode === 'STANDARD' ? 'Công thức chuẩn' : 'Công thức tùy chỉnh'}</span><textarea spellCheck={false} disabled={!canManage || busy || draft.mode === 'STANDARD'} value={expression} onChange={event => patch(item.metricId, { customExpression: event.target.value })}/><small>Tham chiếu: {item.references.length ? item.references.join(', ') : 'Không có · dùng INPUT'}</small></label>
+            <label className="wide"><span>Chọn dòng dữ liệu để đưa vào công thức</span><select disabled={!canManage || Boolean(working)} value={selectedReferenceId} onChange={event => { const source = referenceOptions.find(option => option.metricId === event.target.value); setReferenceSelections(current => ({ ...current, [item.metricId]: event.target.value })); if (source) void applyMetricReference(item, source.metricCode); }}><option value="">{busy ? 'Đang lưu và tính…' : 'Chọn chỉ số nguồn…'}</option>{referenceOptions.map(option => <option key={option.metricId} value={option.metricId}>{option.departmentName} · {option.metricName} ({option.metricCode})</option>)}</select><small>Chọn dòng là hệ thống tự thêm vào công thức, bật, lưu và tính lại. Chọn thêm dòng sẽ cộng tiếp.</small></label>
+            <label className="wide"><span>{draft.mode === 'STANDARD' ? 'Công thức chuẩn' : 'Công thức tùy chỉnh'}</span><textarea spellCheck={false} disabled={!canManage || busy || draft.mode === 'STANDARD'} value={expression} onChange={event => patch(item.metricId, { customExpression: event.target.value })}/><small>Tham chiếu hiện có: {item.references.length ? item.references.join(', ') : 'Không có · dùng INPUT'}</small></label>
           </div>
-          <footer><span>{item.enabled ? `Dashboard đang tính theo ${draft.mode === 'STANDARD' ? 'công thức chuẩn' : 'công thức tùy chỉnh'}.` : 'Dashboard đang giữ cách tổng hợp số liệu gốc.'}</span>{canManage && <div><button className="nova-button secondary" disabled={busy} onClick={() => void preview(item)}><FlaskConical/>Xem thử</button><button className="nova-button secondary" disabled={busy} onClick={() => void reset(item)}><RotateCcw/>Dùng chuẩn</button><button className="nova-button primary" disabled={busy} onClick={() => void save(item)}><Save/>{working === `save:${item.metricId}` ? 'Đang lưu…' : 'Lưu công thức'}</button></div>}</footer>
+          <footer><span>{item.enabled ? `Dashboard đang tính theo ${draft.mode === 'STANDARD' ? 'công thức chuẩn' : 'công thức tùy chỉnh'}.` : 'Dashboard đang giữ cách tổng hợp số liệu gốc.'}</span>{canManage && <div><button className="nova-button secondary" disabled={busy} onClick={() => void preview(item)}><FlaskConical/>Xem thử</button><button className="nova-button danger" title={item.mode === 'CUSTOM' ? 'Xóa công thức tùy chỉnh đã lưu của tháng này' : 'Không có công thức tùy chỉnh để xóa'} disabled={busy || item.mode !== 'CUSTOM'} onClick={() => void deleteCustomFormula(item)}><Trash2/>Xóa công thức</button><button className="nova-button primary" disabled={busy} onClick={() => void save(item)}><Save/>{working === `save:${item.metricId}` ? 'Đang lưu…' : 'Lưu công thức'}</button></div>}</footer>
         </article>;
       })}
       {!visible.length && <div className="performance-state"><Calculator/>Không có công thức phù hợp bộ lọc.</div>}

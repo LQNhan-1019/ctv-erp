@@ -1,7 +1,9 @@
 'use client';
 
-import { Cpu, Database, Info, LockKeyhole, Mail, Plug, Save, Server, Settings2, ShieldCheck, TriangleAlert, Users, X } from 'lucide-react';
-import { FormEvent, useRef, useState } from 'react';
+import { Cpu, Database, Info, LockKeyhole, Mail, Pencil, Plug, Save, Server, Settings2, ShieldCheck, TriangleAlert, Users, X } from 'lucide-react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import type { AuthorizedRequest } from '@/types/api';
+import { nextIntegrationConnectionCode } from '../api/integrations-api';
 import type { ConnectionType, IntegrationConnection, IntegrationConnectionInput } from '../types/integration';
 
 const typeLabels: Record<ConnectionType, string> = {
@@ -21,8 +23,9 @@ function field(data: FormData, name: string) {
 type AttendanceTransportProtocol = 'TCP_CONNECTOR' | 'UDP_LEGACY';
 type DialogSection = 'general' | 'service' | 'advanced';
 
-export default function IntegrationDialog({ connection, onClose, onSave }: {
+export default function IntegrationDialog({ connection, request, onClose, onSave }: {
   connection: IntegrationConnection | null;
+  request: AuthorizedRequest;
   onClose: () => void;
   onSave: (input: IntegrationConnectionInput) => Promise<void>;
 }) {
@@ -35,10 +38,24 @@ export default function IntegrationDialog({ connection, onClose, onSave }: {
   const [useWebAddress, setUseWebAddress] = useState(() => connection?.configuration.useWebAddress === 'true' || connection?.configuration.connectionMode === 'DDNS');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [generatedCode, setGeneratedCode] = useState(connection?.code ?? '');
+  const [customCode, setCustomCode] = useState(false);
+  const [customCodeValue, setCustomCodeValue] = useState('');
   const [activeSection, setActiveSection] = useState<DialogSection>('general');
   const bodyRef = useRef<HTMLDivElement>(null);
   const config = connection?.configuration ?? {};
   const secrets = connection?.secretRefs ?? {};
+
+  useEffect(() => {
+    if (connection) return;
+    let current = true;
+    void nextIntegrationConnectionCode(request).then((result) => {
+      if (current) setGeneratedCode(result.code);
+    }).catch(() => {
+      if (current) setGeneratedCode('');
+    });
+    return () => { current = false; };
+  }, [connection, request]);
 
   function scrollToSection(section: DialogSection) {
     const container = bodyRef.current;
@@ -121,7 +138,7 @@ export default function IntegrationDialog({ connection, onClose, onSave }: {
     setError('');
     try {
       await onSave({
-        code: connection ? undefined : field(data, 'code').toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+        code: connection ? undefined : (customCode ? field(data, 'code').toUpperCase() : (generatedCode || undefined)),
         connectionType: connection ? undefined : type,
         name: field(data, 'name'),
         description: field(data, 'description'),
@@ -151,7 +168,7 @@ export default function IntegrationDialog({ connection, onClose, onSave }: {
             <section className="nova-integration-dialog-section" data-integration-section="general" tabIndex={-1} aria-labelledby="integration-general-heading">
               <div className="nova-dialog-section-title nova-integration-section-heading"><span><Info aria-hidden="true" /></span><div><b id="integration-general-heading">Thông tin chung</b><small>Tên, loại dịch vụ và trạng thái sử dụng</small></div></div>
             <div className="nova-form-grid">
-              <label><span>Mã kết nối</span><div className="nova-field"><Plug /><input name="code" defaultValue={connection?.code} disabled={Boolean(connection)} minLength={3} maxLength={64} placeholder="VD. SMTP_CHINH" required /></div></label>
+              <div className="nova-code-field"><label><span>Mã kết nối</span><div className="nova-field"><Plug /><input name="code" value={customCode ? customCodeValue : generatedCode} onChange={(event) => setCustomCodeValue(event.target.value.toUpperCase())} readOnly={Boolean(connection) || !customCode} minLength={3} maxLength={64} pattern="[A-Z][A-Z0-9_]{2,63}" placeholder="Tự sinh khi lưu" required={!connection && customCode} /></div></label>{!connection && <button type="button" className="nova-button secondary" onClick={() => { if (!customCode) setCustomCodeValue(generatedCode); setCustomCode(!customCode); }}><Pencil />{customCode ? 'Dùng mã tự sinh' : 'Tùy chỉnh mã'}</button>}</div>
               <label><span>Loại dịch vụ</span><select name="connectionType" value={type} onChange={(event) => { setType(event.target.value as ConnectionType); setActiveSection('general'); }} disabled={Boolean(connection)}>{Object.entries(typeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
             </div>
             <div className="nova-form-grid">
@@ -178,14 +195,14 @@ export default function IntegrationDialog({ connection, onClose, onSave }: {
                   <label><span>Timeout kết nối (ms)</span><input name="connectionTimeoutMs" type="number" min={1000} max={60000} defaultValue={config.connectionTimeoutMs ?? '5000'} /></label>
                   <label><span>Timeout đọc (ms)</span><input name="readTimeoutMs" type="number" min={1000} max={60000} defaultValue={config.readTimeoutMs ?? '5000'} /></label>
                 </div>
-                <label><span>Biến môi trường chứa mật khẩu</span><div className="nova-field"><LockKeyhole /><input name="passwordEnv" defaultValue={secrets.passwordEnv} pattern="[A-Z][A-Z0-9_]{2,127}" placeholder="ERP_SMTP_PASSWORD" /></div></label>
+                <label><span>Mật khẩu SMTP</span><div className="nova-field"><LockKeyhole /><input name="passwordEnv" defaultValue={secrets.passwordEnv} pattern="[A-Z][A-Z0-9_]{2,127}" placeholder="ERP_SMTP_PASSWORD" /></div></label>
               </>
             )}
             {type === 'FILE_SERVER' && <label><span>Thư mục lưu trữ trên server</span><div className="nova-field"><Server /><input name="baseDirectory" defaultValue={config.baseDirectory} placeholder="D:\ERP_BACKUPS hoặc /data/erp-backups" required /></div></label>}
             {type === 'GOOGLE_DRIVE' && (
               <><div className="nova-form-grid">
                 <label><span>Google Drive folder ID</span><div className="nova-field"><Database /><input name="folderId" defaultValue={config.folderId} placeholder="1AbCdEf…" required /></div></label>
-                <label><span>Biến môi trường chứa đường dẫn credential</span><div className="nova-field"><LockKeyhole /><input name="credentialFileEnv" defaultValue={secrets.credentialFileEnv} pattern="[A-Z][A-Z0-9_]{2,127}" placeholder="ERP_GDRIVE_CREDENTIAL_FILE" required /></div></label>
+                <label><span>Biến môi trường chứa đường dẫn credential</span><div className="nova-field"><LockKeyhole /><input name="credentialFileEnv" defaultValue={secrets.credentialFileEnv} pattern="[A-Z][A-Z0-9_]{2,127}" placeholder="ERP_GOOGLE_DRIVE_CREDENTIAL_FILE" required /></div></label>
               </div><div className="nova-info-note"><Database /><span>Cùng credential này được dùng để đọc Google Sheets. Hãy chia sẻ từng bảng tính cho email <b>client_email</b> trong file service account; chỉ cấp quyền Người xem.</span></div></>
             )}
             {type === 'AMIS_TIMESHEET' && (
@@ -250,6 +267,7 @@ export default function IntegrationDialog({ connection, onClose, onSave }: {
                   <label><span>Seri thiết bị</span><input name="serialNumber" defaultValue={config.serialNumber} placeholder="1313250901558" maxLength={128} /></label>
                   <label><span>Số đăng ký tối đa</span><input name="registrationLimit" type="number" min={1} max={1000000} defaultValue={config.registrationLimit} placeholder="111992" /></label>
                 </div>
+                <div className="nova-info-note"><Info aria-hidden="true" /><span><b>Cấu hình IP:</b> đặt IP tĩnh hoặc DHCP reservation trên máy chấm công, rồi nhập IP đó cùng cổng thiết bị ở trên. Backend phải truy cập được IP/cổng này qua mạng LAN; nếu dùng DDNS, nhập tên miền và bật “Sử dụng địa chỉ web”. Khi backend chạy trong Docker, kiểm tra container truy cập được mạng LAN của máy; ưu tiên VPN, tránh mở trực tiếp cổng máy ra Internet. Nút kiểm tra kết nối chỉ xác nhận TCP tới cổng máy.</span></div>
               </>
             )}
             {type !== 'ATTENDANCE_DEVICE' && <div className="nova-info-note"><ShieldCheck aria-hidden="true" /><span>Giá trị secret phải được cấu hình trong môi trường chạy backend. Giao diện này chỉ lưu tên biến để không làm lộ thông tin nhạy cảm.</span></div>}
@@ -266,8 +284,8 @@ export default function IntegrationDialog({ connection, onClose, onSave }: {
                   </div>
                   <label><span>Tên biến môi trường chứa Bearer token connector</span><div className="nova-field"><LockKeyhole aria-hidden="true" /><input name="pullTokenEnv" defaultValue={secrets.pullTokenEnv} pattern="[A-Z][A-Z0-9_]{2,127}" placeholder="ERP_ATTENDANCE_CONNECTOR_TOKEN" /></div></label>
                 </>}
-                <div className="nova-info-note"><TriangleAlert aria-hidden="true" /><span>Chế độ TCP/IP dùng connector chạy SDK của hãng để đọc log và nạp nhân viên. URL nạp nhân viên chỉ bắt buộc khi sử dụng chức năng Quản lý máy; AMIS Chấm công không bị thay đổi.</span></div>
-                <div className="nova-info-note"><ShieldCheck aria-hidden="true" /><span>Giá trị secret phải được cấu hình trong môi trường chạy backend. Giao diện này chỉ lưu tên biến để không làm lộ thông tin nhạy cảm.</span></div>
+                <div className="nova-info-note"><TriangleAlert aria-hidden="true" /><span><b>Chọn giao thức:</b> UDP legacy chỉ hỗ trợ một số máy ZKTeco tương thích và cần thông mạng UDP; hãy thử Lấy log để xác nhận UDP. TCP/IP cần cài connector/SDK của hãng; URL lấy log phải truy cập được từ backend và trả mảng events hoặc object có trường events. Nếu connector chạy trên máy Windows còn backend trong Docker, dùng <code>host.docker.internal</code> trong URL connector. URL nạp nhân viên chỉ cần khi dùng Quản lý máy.</span></div>
+                <div className="nova-info-note"><ShieldCheck aria-hidden="true" /><span><b>Biến môi trường:</b> nhập tên biến ở đây, ví dụ <code>ERP_ATTENDANCE_DEVICE_KEY</code> hoặc <code>ERP_ATTENDANCE_CONNECTOR_TOKEN</code>; đặt giá trị thật trong môi trường của tiến trình/container backend rồi khởi động lại backend. Biến trong file .env cần được truyền vào backend container; không nhập secret vào trình duyệt. Communication key chỉ gửi cho connector nếu connector cần khóa đó.</span></div>
               </section>
             )}
             {error && <div className="nova-form-error" role="alert">{error}</div>}

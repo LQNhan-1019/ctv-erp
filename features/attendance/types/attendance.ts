@@ -12,6 +12,7 @@ export type EmployeeOption = {
   id: string; employeeCode: string; fullName: string; businessUnitId: string;
   businessUnitName: string; jobTitle: string;
 };
+export type AttendanceDepartmentOption = { id: string; code: string; name: string };
 export type AttendanceSource = {
   id: string; code: string; type: 'AMIS_TIMESHEET' | 'ATTENDANCE_DEVICE';
   name: string; lastTestStatus: string; lastTestedAt: string | null;

@@ -1,17 +1,19 @@
 import type { ApiRequestOptions } from '@/lib/api/client';
 import type {
   AmisHrSource, AmisHrStructureDeleteResult, AmisHrSyncResult, Department, DepartmentInput,
-  Employee, EmployeeAccountOption, EmployeeInput, JobTitle,
+  DepartmentDeleteResult, Employee, EmployeeAccountOption, EmployeeInput, JobTitle,
 } from '../types/hr';
 
 type Request = <T>(path: string, options?: ApiRequestOptions) => Promise<T>;
 
 export const listDepartments = (request: Request) =>
-  request<Department[]>('/api/hr/departments?includeInactive=false');
+  request<Department[]>('/api/hr/departments?includeInactive=true');
 export const createDepartment = (request: Request, body: DepartmentInput) =>
   request<Department>('/api/hr/departments', { method: 'POST', body });
 export const updateDepartment = (request: Request, id: string, body: DepartmentInput) =>
   request<Department>(`/api/hr/departments/${id}`, { method: 'PUT', body });
+export const deleteDepartment = (request: Request, id: string, softDelete: boolean) =>
+  request<DepartmentDeleteResult>(`/api/hr/departments/${id}?softDelete=${softDelete}`, { method: 'DELETE' });
 export const listHrEmployees = (request: Request, search = '', departmentId = '', status = '') => {
   const query = new URLSearchParams();
   if (search) query.set('search', search);

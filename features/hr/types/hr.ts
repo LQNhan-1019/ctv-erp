@@ -10,6 +10,7 @@ export type Department = {
   amisLinked: boolean;
   lastSyncedAt: string | null;
 };
+export type DepartmentDeleteResult = { id: string; softDeleted: boolean; message: string };
 
 export type Employee = {
   id: string;

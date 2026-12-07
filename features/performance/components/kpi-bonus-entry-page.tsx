@@ -203,7 +203,7 @@ function KpiUnitEditor({ month, unitId, showWholeMonth = false }: { month: strin
     }
   }
 
-  if (resource.loading) return <div className="performance-state"><span className="nova-session-spinner"/>Đang tải ba chỉ tiêu của đơn vị…</div>;
+  if (resource.loading) return <div className="performance-state"><span className="nova-session-spinner"/>Đang tải KPI của đơn vị…</div>;
   if (resource.error) return <div className="performance-error"><CircleAlert/>{resource.error}<button onClick={resource.refresh}>Thử lại</button></div>;
   if (!sheet) return null;
 
@@ -227,14 +227,14 @@ function KpiUnitEditor({ month, unitId, showWholeMonth = false }: { month: strin
 
       <div className="kpi-excel-scroll">
         <table>
-          <caption className="sr-only">Bảng nhập ba KPI theo ngày của {sheet.unit.name}</caption>
+          <caption className="sr-only">Bảng nhập KPI theo ngày của {sheet.unit.name}</caption>
           <thead><tr>
             <th rowSpan={2} className="kpi-excel-metric-head">Tên chỉ tiêu</th>
             {visibleDays.map((day) => <th key={`weekday-${day}`} className={isWeekend(month, day) ? 'weekend' : ''}>{weekday(month, day)}</th>)}
             <th rowSpan={2} className="summary">MTD</th><th rowSpan={2} className="summary">MP</th><th rowSpan={2} className="summary">TL %</th><th rowSpan={2} className="summary">MTG</th><th rowSpan={2} className="summary">ĐVT</th><th rowSpan={2} className="summary">Ti</th><th rowSpan={2} className="summary reward">Thành tiền</th>
           </tr><tr>{visibleDays.map((day) => <th key={`day-${day}`} className={isWeekend(month, day) ? 'weekend' : ''}>{day}</th>)}</tr></thead>
           <tbody>{sheet.result.metrics.map((metric, metricIndex) => <tr key={metric.definitionId}>
-            <th scope="row" className="kpi-excel-metric"><span>Chỉ tiêu {metric.orderInUnit}/3</span><b>{metric.name}</b><small>{metric.unitOfMeasure}</small></th>
+            <th scope="row" className="kpi-excel-metric"><span>Chỉ tiêu {metric.orderInUnit}</span><b>{metric.name}</b><small>{metric.unitOfMeasure}</small></th>
             {visibleDays.map((day, dayIndex) => {
               const key = cellKey(metric.definitionId, day);
               const raw = edits[key] ?? rawDay(metric, day);

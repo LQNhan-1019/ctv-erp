@@ -2,11 +2,11 @@
 
 import { appDialog } from '@/lib/ui/app-dialog';
 
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Upload, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Settings2, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/features/auth/context/auth-context';
-import { importDailyWorkbook, previewDailyImport } from '../api/performance-api';
-import type { DailyImportPreview } from '../types/performance';
+import { getPerformanceImportLayout, importDailyWorkbook, previewDailyImport, savePerformanceImportLayout } from '../api/performance-api';
+import type { DailyImportPreview, PerformanceImportLayout } from '../types/performance';
 import GoogleSheetSourcePicker, { resolvedSheetFile } from '@/features/import-sources/components/google-sheet-source-picker';
 
 const statusText: Record<DailyImportPreview['cells'][number]['status'], string> = {
@@ -23,18 +23,19 @@ export default function PerformanceImportDialog({ month, onClose, onImported }: 
   onClose: () => void;
   onImported: (result: DailyImportPreview) => void;
 }) {
-  const { request, download } = useAuth();
+  const { request, download, user } = useAuth();
   const [file, setFile] = useState<File | null>(null);
   const [year, setYear] = useState(Number(month.slice(0, 4)));
   const [importMonth, setImportMonth] = useState(month);
   const [monthHint, setMonthHint] = useState('');
-  const [mode, setMode] = useState<'SKIP_EXISTING' | 'OVERWRITE'>('SKIP_EXISTING');
+  const [mode, setMode] = useState<'SKIP_EXISTING' | 'OVERWRITE'>('OVERWRITE');
   const [preview, setPreview] = useState<DailyImportPreview | null>(null);
   const [selectedSheet, setSelectedSheet] = useState('');
   const [sourceSheet, setSourceSheet] = useState('');
   const sequence = useRef(0);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [layoutOpen, setLayoutOpen] = useState(false);
 
   const sheets = preview ? Array.from(new Set(preview.cells.map((cell) => cell.sheet))) : [];
   const activeSheet = sheets.includes(selectedSheet) ? selectedSheet : (sheets[0] ?? '');
@@ -100,6 +101,7 @@ export default function PerformanceImportDialog({ month, onClose, onImported }: 
         <GoogleSheetSourcePicker request={request} feature="PERFORMANCE_DAILY" onResolved={async (workbook, sourceName) => { const nextFile = resolvedSheetFile(workbook); const nextSheet = workbook.sheetName ?? ''; const hinted = monthInLabel(nextSheet) ?? monthInLabel(sourceName ?? '') ?? monthInLabel(nextFile.name); const chosen = hinted ? `${year}-${String(hinted).padStart(2, '0')}` : importMonth; setImportMonth(chosen); setMonthHint(hinted ? `Nguồn ${sourceName ?? nextFile.name} cho biết tháng ${hinted}; đã chọn kỳ ${chosen}.` : 'Tên nguồn/sheet không ghi tháng; hãy chọn đúng kỳ nhập trước khi nạp.'); setFile(nextFile); setSourceSheet(nextSheet); await inspect(nextFile, nextSheet, chosen); }} />
         <label><span>File Excel</span><input type="file" accept=".xlsx,.xls" disabled={Boolean(busy)} onChange={(event) => choose(event.target.files?.[0] ?? null)} /></label>
         <label><span>Tháng sẽ nhập vào hệ thống</span><input type="month" min="2000-01" max="2100-12" value={importMonth} disabled={Boolean(busy)} onChange={(event) => { if (!event.target.value) return; setImportMonth(event.target.value); setYear(Number(event.target.value.slice(0, 4))); setPreview(null); setSelectedSheet(''); setMonthHint('Đã đổi kỳ nhập; bấm Kiểm tra lại dữ liệu trước khi nạp.'); }} /><small>{monthHint || 'Kiểm tra tháng này, nhất là khi sheet có tên chung như Trang tính1.'}</small></label>
+        {user?.permissions.includes('PERFORMANCE.METRIC.MANAGE') && <button type="button" className="nova-button secondary" disabled={Boolean(busy)} onClick={() => setLayoutOpen(true)}><Settings2 />Cấu hình hàng/cột tháng {importMonth}</button>}
         <label><span>Khi ô đã tồn tại</span><select value={mode} disabled={Boolean(busy)} onChange={(event) => setMode(event.target.value as 'SKIP_EXISTING' | 'OVERWRITE')}><option value="SKIP_EXISTING">Bỏ qua dữ liệu đã có (an toàn)</option><option value="OVERWRITE">Ghi đè, trừ ngày bị khóa</option></select></label>
         {file && <div className="daily-import-file"><FileSpreadsheet /><span>{file.name}</span></div>}
         <button className="nova-button secondary daily-import-inspect" disabled={Boolean(busy) || !file || !Number.isInteger(year) || year < 2000 || year > 2100} onClick={() => void inspect()}>{busy === 'preview' ? 'Đang đọc và kiểm tra…' : 'Kiểm tra lại dữ liệu'}</button>
@@ -126,5 +128,68 @@ export default function PerformanceImportDialog({ month, onClose, onImported }: 
         </>}
       </section>
     </div>
+  </section>{layoutOpen && <PerformanceImportLayoutDialog request={request} month={importMonth} onClose={() => setLayoutOpen(false)} onSaved={async () => { setLayoutOpen(false); setMonthHint(`Đã lưu bố cục cho ${importMonth}; dữ liệu sẽ được quét theo hàng và cột vừa cấu hình.`); if (file) await inspect(file, sourceSheet, importMonth); }} />}</div>;
+}
+
+function PerformanceImportLayoutDialog({ request, month, onClose, onSaved }: {
+  request: ReturnType<typeof useAuth>['request'];
+  month: string;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const [layout, setLayout] = useState<PerformanceImportLayout | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    getPerformanceImportLayout(request, month).then((value) => { if (active) setLayout(value); })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Không tải được cấu hình bố cục'); });
+    return () => { active = false; };
+  }, [month, request]);
+
+  function patch<K extends keyof PerformanceImportLayout>(key: K, value: PerformanceImportLayout[K]) {
+    setLayout((current) => current ? { ...current, [key]: value } : current);
+  }
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!layout) return;
+    setBusy(true); setError('');
+    try {
+      const saved = await savePerformanceImportLayout(request, {
+        ...layout,
+        sheetName: layout.sheetName?.trim() || null,
+        lastDataRow: layout.lastDataRow == null || Number.isNaN(Number(layout.lastDataRow)) ? null : Number(layout.lastDataRow),
+        headerRow: Number(layout.headerRow), firstDataRow: Number(layout.firstDataRow),
+      });
+      setLayout(saved);
+      await onSaved();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không lưu được cấu hình bố cục'); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="nova-overlay" role="presentation"><section className="nova-dialog performance-layout-dialog" style={{ width: 'min(760px, 96vw)', maxHeight: '96vh', overflowY: 'auto' }} role="dialog" aria-modal="true" aria-labelledby="performance-layout-title">
+    <header><div><p>CẤU HÌNH THEO THÁNG</p><h2 id="performance-layout-title">Bố cục file nguồn · {month}</h2><span>Khi bật cấu hình, Excel/Sheet chỉ được quét trong các hàng và cột đã chỉ định.</span></div><button type="button" disabled={busy} onClick={onClose} aria-label="Đóng"><X /></button></header>
+    {!layout ? <div className="performance-state">{error ? <div className="nova-form-error" role="alert"><AlertTriangle /><span>{error}</span></div> : <><span className="nova-session-spinner" />Đang tải bố cục tháng…</>}</div> : <form onSubmit={(event) => void save(event)}>
+      <div className="nova-dialog-body performance-layout-form">
+        {error && <div className="nova-form-error" role="alert"><AlertTriangle /><span>{error}</span></div>}
+        <label className="nova-switch-label"><span>Sử dụng bố cục riêng cho tháng này</span><div><input type="checkbox" checked={layout.enabled} onChange={(event) => patch('enabled', event.target.checked)} /><b>{layout.enabled ? 'Đang bật' : 'Tự nhận diện bố cục'}</b></div></label>
+        <label><span>Tên sheet (để trống nếu chọn từ nguồn Google Sheet)</span><input maxLength={128} value={layout.sheetName ?? ''} onChange={(event) => patch('sheetName', event.target.value || null)} placeholder="Ví dụ: Tháng 10" /></label>
+        <div className="nova-form-grid">
+          <label><span>Hàng tiêu đề</span><input type="number" min={1} max={2000} value={layout.headerRow} onChange={(event) => patch('headerRow', Number(event.target.value))} /></label>
+          <label><span>Hàng dữ liệu đầu tiên</span><input type="number" min={2} max={2000} value={layout.firstDataRow} onChange={(event) => patch('firstDataRow', Number(event.target.value))} /></label>
+          <label><span>Hàng dữ liệu cuối (để trống = hết sheet)</span><input type="number" min={layout.firstDataRow} max={2000} value={layout.lastDataRow ?? ''} onChange={(event) => patch('lastDataRow', event.target.value ? Number(event.target.value) : null)} /></label>
+          <label><span>Cột bộ phận nhập</span><input maxLength={3} value={layout.departmentColumn} onChange={(event) => patch('departmentColumn', event.target.value.toUpperCase())} placeholder="A" /></label>
+          <label><span>Cột mã chỉ số (tùy chọn)</span><input maxLength={3} value={layout.metricCodeColumn} onChange={(event) => patch('metricCodeColumn', event.target.value.toUpperCase())} placeholder="B" /></label>
+          <label><span>Cột tên chỉ số (tùy chọn nếu có mã)</span><input maxLength={3} value={layout.metricNameColumn} onChange={(event) => patch('metricNameColumn', event.target.value.toUpperCase())} placeholder="C" /></label>
+          <label><span>Cột mã đối tượng (tùy chọn)</span><input maxLength={3} value={layout.subjectCodeColumn} onChange={(event) => patch('subjectCodeColumn', event.target.value.toUpperCase())} placeholder="D" /></label>
+          <label><span>Cột ngày đầu</span><input maxLength={3} value={layout.firstDayColumn} onChange={(event) => patch('firstDayColumn', event.target.value.toUpperCase())} placeholder="F" /></label>
+          <label><span>Cột ngày cuối</span><input maxLength={3} value={layout.lastDayColumn} onChange={(event) => patch('lastDayColumn', event.target.value.toUpperCase())} placeholder="AJ" /></label>
+        </div>
+        <div className="nova-info-note"><FileSpreadsheet /><span>Trong hàng tiêu đề, các cột ngày trong phạm vi vừa chọn cần có số ngày 1–31 hoặc ngày tháng. Nếu file có nhiều sheet với tên riêng, điền đúng tên sheet.</span></div>
+      </div>
+      <footer><button type="button" className="nova-button secondary" disabled={busy} onClick={onClose}>Đóng</button><button type="submit" className="nova-button primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu cấu hình tháng'}</button></footer>
+    </form>}
   </section></div>;
 }

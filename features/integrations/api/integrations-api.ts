@@ -5,6 +5,14 @@ export function listIntegrationConnections(request: AuthorizedRequest, includeIn
   return request<IntegrationConnection[]>('/api/system/integration-connections?includeInactive=' + includeInactive);
 }
 
+export function nextIntegrationConnectionCode(request: AuthorizedRequest) {
+  return request<{ code: string }>('/api/system/integration-connections/next-code', { method: 'POST' });
+}
+
+export function deleteIntegrationConnection(request: AuthorizedRequest, id: string) {
+  return request<void>('/api/system/integration-connections/' + id, { method: 'DELETE' });
+}
+
 export function createIntegrationConnection(request: AuthorizedRequest, input: IntegrationConnectionInput) {
   return request<IntegrationConnection>('/api/system/integration-connections', { method: 'POST', body: input });
 }

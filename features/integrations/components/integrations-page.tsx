@@ -1,9 +1,10 @@
 'use client';
 
-import { Check, Clock3, Database, LockKeyhole, Mail, Pencil, Plug, Plus, RefreshCw, Server, ShieldCheck, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import { Check, Clock3, Database, LockKeyhole, Mail, Pencil, Plug, Plus, RefreshCw, Server, ShieldCheck, Trash2, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { appDialog } from '@/lib/ui/app-dialog';
 import { useAuth } from '@/features/auth/context/auth-context';
-import { createIntegrationConnection, listIntegrationConnections, testIntegrationConnection, updateIntegrationConnection } from '../api/integrations-api';
+import { createIntegrationConnection, deleteIntegrationConnection, listIntegrationConnections, testIntegrationConnection, updateIntegrationConnection } from '../api/integrations-api';
 import type { ConnectionType, IntegrationConnection, IntegrationConnectionInput } from '../types/integration';
 import IntegrationDialog from './integration-dialog';
 import BusinessStorageRouting from './business-storage-routing';
@@ -32,6 +33,7 @@ export default function IntegrationsPage() {
   const [typeFilter, setTypeFilter] = useState<'ALL' | ConnectionType>('ALL');
   const [editing, setEditing] = useState<IntegrationConnection | null | undefined>(undefined);
   const [testingId, setTestingId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -72,6 +74,21 @@ export default function IntegrationsPage() {
       const created = await createIntegrationConnection(request, input);
       setConnections((current) => [created, ...current]);
       setToast('Đã thêm ' + created.name);
+    }
+  }
+
+  async function remove(connection: IntegrationConnection) {
+    if (!await appDialog.confirm(`Xóa kết nối “${connection.name}”? Nếu dữ liệu khác đang sử dụng kết nối, hệ thống sẽ từ chối xóa.`, { title: 'Xóa kết nối' })) return;
+    setDeletingId(connection.id);
+    setError('');
+    try {
+      await deleteIntegrationConnection(request, connection.id);
+      setConnections((current) => current.filter((item) => item.id !== connection.id));
+      setToast('Đã xóa ' + connection.name);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể xóa kết nối');
+    } finally {
+      setDeletingId('');
     }
   }
 
@@ -137,7 +154,7 @@ export default function IntegrationsPage() {
                 <div><b>{connection.lastTestStatus === 'SUCCESS' ? 'Kết nối tốt' : connection.lastTestStatus === 'FAILED' ? 'Kết nối lỗi' : 'Chưa kiểm tra'}</b><small>{connection.lastTestMessage || formatDate(connection.lastTestedAt)}</small></div>
                 {connection.lastTestedAt && <time>{formatDate(connection.lastTestedAt)}</time>}
               </div>
-              {canManage && <footer><button className="nova-button secondary" onClick={() => setEditing(connection)}><Pencil />Chỉnh sửa</button><button className="nova-button primary" onClick={() => void test(connection)} disabled={testingId === connection.id || !connection.active}><RefreshCw className={testingId === connection.id ? 'spin' : ''} />{testingId === connection.id ? 'Đang kiểm tra…' : 'Kiểm tra'}</button></footer>}
+              {canManage && <footer><button className="nova-button secondary" onClick={() => setEditing(connection)}><Pencil />Sửa</button><button className="nova-button primary" onClick={() => void test(connection)} disabled={testingId === connection.id || !connection.active}><RefreshCw className={testingId === connection.id ? 'spin' : ''} />{testingId === connection.id ? 'Đang kiểm tra…' : 'Kiểm tra'}</button><button className="nova-button danger" onClick={() => void remove(connection)} disabled={deletingId === connection.id}><Trash2 />{deletingId === connection.id ? 'Đang xóa…' : 'Xóa'}</button></footer>}
             </article>
           );
         })}
@@ -145,7 +162,7 @@ export default function IntegrationsPage() {
       </section>
       <BusinessStorageRouting connections={connections} canManage={canManage} />
       <GoogleSheetSourcesPanel request={request} connections={connections} canManage={canManage} />
-      {editing !== undefined && <IntegrationDialog connection={editing} onClose={() => setEditing(undefined)} onSave={save} />}
+      {editing !== undefined && <IntegrationDialog connection={editing} request={request} onClose={() => setEditing(undefined)} onSave={save} />}
       {toast && <div className="nova-admin-toast"><span><Check /></span>{toast}</div>}
     </div>
   );

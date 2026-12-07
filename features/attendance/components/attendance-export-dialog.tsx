@@ -3,10 +3,10 @@
 import { appDialog } from '@/lib/ui/app-dialog';
 
 import { ArrowLeft, Download, FileSpreadsheet, Save, Settings2, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { ApiClientError, type ApiRequestOptions } from '@/lib/api/client';
-import { createExportTemplate, deleteExportTemplate, getExportTemplatePreview, listExportTemplates, updateExportTemplate } from '../api/attendance-api';
-import type { EmployeeOption, ExportTemplate, WorkbookMapping, WorkbookPreview } from '../types/attendance';
+import { createExportTemplate, deleteExportTemplate, getExportTemplatePreview, listAttendanceDepartments, listExportTemplates, updateExportTemplate } from '../api/attendance-api';
+import type { AttendanceDepartmentOption, ExportTemplate, WorkbookMapping, WorkbookPreview } from '../types/attendance';
 
 type Request = <T>(path: string, options?: ApiRequestOptions) => Promise<T>;
 const defaultMapping: WorkbookMapping = {
@@ -25,7 +25,7 @@ const fields: Array<[keyof WorkbookMapping, string]> = [
 function columnName(index: number) { let value = index + 1; let text = ''; while (value > 0) { value--; text = String.fromCharCode(65 + value % 26) + text; value = Math.floor(value / 26); } return text; }
 function fileBase64(file: File) { return new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); }); }
 
-export default function AttendanceExportDialog({ open, month, request, employees, busy, close, execute, onExport }: { open: boolean; month: string; request: Request; employees: EmployeeOption[]; busy: string; close: () => void; execute: (label: string, action: () => Promise<unknown>) => Promise<void>; onExport: (businessUnitId: string, templateId: string) => Promise<void> }) {
+export default function AttendanceExportDialog({ open, month, request, busy, close, execute, onExport }: { open: boolean; month: string; request: Request; busy: string; close: () => void; execute: (label: string, action: () => Promise<unknown>) => Promise<void>; onExport: (businessUnitId: string, templateId: string) => Promise<void> }) {
   const [mode, setMode] = useState<'STANDARD' | 'PERSONAL'>('STANDARD');
   const [dialogView, setDialogView] = useState<'EXPORT' | 'TEMPLATE'>('EXPORT');
   const [businessUnitId, setBusinessUnitId] = useState('');
@@ -35,8 +35,26 @@ export default function AttendanceExportDialog({ open, month, request, employees
   const [mapping, setMapping] = useState<WorkbookMapping>(defaultMapping);
   const [activeField, setActiveField] = useState<keyof WorkbookMapping>('employeeNumberCell');
   const [loadError, setLoadError] = useState('');
-  const departments = useMemo(() => Array.from(new Map(employees.map((item) => [item.businessUnitId, item.businessUnitName])).entries()), [employees]);
+  const [departments, setDepartments] = useState<AttendanceDepartmentOption[]>([]);
+  const [departmentsLoading, setDepartmentsLoading] = useState(false);
+  const [departmentError, setDepartmentError] = useState('');
   const selectedTemplate = templates.find((item) => item.id === templateId);
+
+  useEffect(() => {
+    if (!open || dialogView !== 'EXPORT') return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setDepartmentsLoading(true);
+      setDepartmentError('');
+      void listAttendanceDepartments(request)
+        .then((items) => { if (active) setDepartments(items); })
+        .catch((cause) => {
+          if (active) setDepartmentError(cause instanceof Error ? cause.message : 'Không tải được danh sách phòng ban.');
+        })
+        .finally(() => { if (active) setDepartmentsLoading(false); });
+    }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [dialogView, open, request]);
 
   async function refresh() {
     try {
@@ -94,7 +112,8 @@ export default function AttendanceExportDialog({ open, month, request, employees
     <header><div><p>XUẤT BẢNG CÔNG</p><h2 id="attendance-export-title">Tháng {month.slice(5)}/{month.slice(0, 4)}</h2><span>Chọn phòng ban và biểu mẫu Excel cần sử dụng.</span></div><button type="button" aria-label="Đóng" onClick={closeAll}><X /></button></header>
     <div className="nova-dialog-body">
       {loadError && <div className="performance-error"><TriangleAlert />{loadError}</div>}
-      <div className="attendance-export-options"><label><span>Phòng ban</span><select value={businessUnitId} onChange={(event) => setBusinessUnitId(event.target.value)}><option value="">Tất cả phòng ban</option>{departments.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label><span>Loại biểu mẫu</span><select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}><option value="STANDARD">Mẫu chuẩn của hệ thống</option><option value="PERSONAL">Mẫu Excel cá nhân</option></select></label></div>
+      {departmentError && <div className="performance-error"><TriangleAlert />{departmentError}</div>}
+      <div className="attendance-export-options"><label><span>Phòng ban</span><select value={businessUnitId} disabled={departmentsLoading && departments.length === 0} onChange={(event) => setBusinessUnitId(event.target.value)}><option value="">{departmentsLoading && departments.length === 0 ? 'Đang tải phòng ban…' : 'Tất cả phòng ban'}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label><span>Loại biểu mẫu</span><select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}><option value="STANDARD">Mẫu chuẩn của hệ thống</option><option value="PERSONAL">Mẫu Excel cá nhân</option></select></label></div>
       {mode === 'PERSONAL' && <div className="attendance-export-template-choice"><label><span>Mẫu Excel</span><select value={templateId} onChange={(event) => setTemplateId(event.target.value)}><option value="">Chọn mẫu đã lưu</option>{templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" className="nova-button secondary" onClick={openTemplateManager}><Settings2 />Điều chỉnh mẫu</button></div>}
       <button type="button" className="attendance-template-manage" onClick={openTemplateManager}><FileSpreadsheet /><span><b>Quản lý mẫu Excel cá nhân</b><small>Tải mẫu mới hoặc điều chỉnh vị trí các trường dữ liệu trong một cửa sổ riêng.</small></span><Settings2 /></button>
     </div>

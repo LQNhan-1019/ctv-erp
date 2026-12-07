@@ -138,8 +138,155 @@ function ExpenseTotalHero({ data }: { data: ExpenseDashboard }) {
 
 function ExpenseOverview({ data }: { data: ExpenseDashboard }) {
   const max = Math.max(1, ...data.monthly.flatMap((item) => [item.plannedAmount, item.actualAmount]));
-  const points = (key: 'plannedAmount' | 'actualAmount') => data.monthly.map((item, index) => `${34 + index * (632 / Math.max(1, data.monthly.length - 1))},${205 - (item[key] / max) * 165}`).join(' ');
-  return <><section className="admin-kpis"><article><small>NGÂN SÁCH DỰ KIẾN</small><b>{money(data.plannedTotal)}</b><span>{data.expenseCount} khoản chi</span></article><article><small>CHI PHÍ THỰC TẾ</small><b>{money(data.actualTotal)}</b><span>{data.plannedTotal ? Math.round(data.actualTotal / data.plannedTotal * 100) : 0}% ngân sách</span></article><article><small>CHÊNH LỆCH CÒN LẠI</small><b className={data.variance < 0 ? 'negative' : ''}>{money(data.variance)}</b><span>{data.variance >= 0 ? 'Trong ngân sách' : 'Vượt ngân sách'}</span></article><article><small>KHOẢN CAO NHẤT</small><b>{data.largestExpense ? shortMoney(data.largestExpense.plannedAmount) : '—'}</b><span>{data.largestExpense?.workContent || 'Chưa có dữ liệu'}</span></article></section><section className="admin-dashboard-grid"><article className="admin-chart-card wide"><header><div><h2>Biến động chi phí 12 tháng</h2><p>So sánh dự kiến và thực tế theo từng tháng.</p></div><div className="admin-chart-legend"><span className="planned">Dự kiến</span><span className="actual">Thực tế</span></div></header><div className="admin-line-chart"><svg viewBox="0 0 700 245" role="img" aria-label="Biểu đồ chi phí theo tháng"><line x1="34" y1="205" x2="666" y2="205" /><line x1="34" y1="122" x2="666" y2="122" /><line x1="34" y1="40" x2="666" y2="40" /><polyline className="planned" points={points('plannedAmount')} /><polyline className="actual" points={points('actualAmount')} />{data.monthly.map((item, index) => <g key={item.month}><text x={34 + index * (632 / Math.max(1, data.monthly.length - 1))} y="228">T{Number(item.month.slice(5))}</text></g>)}</svg></div></article><article className="admin-chart-card"><header><div><h2>Nhóm chi phí cao nhất</h2><p>Tỷ trọng theo ngân sách dự kiến.</p></div></header><div className="admin-bars-list">{data.topCategories.map((item) => <div key={item.categoryId || item.categoryName}><span><b>{item.categoryName}</b><small>{money(item.amount)}</small></span><div><i style={{ width: `${Math.min(100, item.percentage)}%` }} /></div><em>{item.percentage}%</em></div>)}</div></article><article className="admin-chart-card"><header><div><h2>Chi phí theo đơn vị</h2><p>Top chi nhánh, công ty và phòng ban.</p></div></header><div className="admin-unit-list">{data.byBusinessUnit.map((item, index) => <div key={item.businessUnitId}><span>{index + 1}</span><b>{item.businessUnitName}</b><em>{money(item.amount)}</em></div>)}</div></article></section></>;
+  const stepX = 680 / Math.max(1, data.monthly.length);
+  const plannedPoints = data.monthly
+    .map((item, idx) => `${74 + idx * stepX + stepX / 2},${230 - (item.plannedAmount / max) * 180}`)
+    .join(' ');
+
+  return (
+    <>
+      <section className="admin-kpis">
+        <article>
+          <small>NGÂN SÁCH DỰ KIẾN</small>
+          <b>{money(data.plannedTotal)}</b>
+          <span>{data.expenseCount} khoản chi</span>
+        </article>
+        <article>
+          <small>CHI PHÍ THỰC TẾ</small>
+          <b>{money(data.actualTotal)}</b>
+          <span>{data.plannedTotal ? Math.round((data.actualTotal / data.plannedTotal) * 100) : 0}% ngân sách</span>
+        </article>
+        <article>
+          <small>CHÊNH LỆCH CÒN LẠI</small>
+          <b className={data.variance < 0 ? 'negative' : ''}>{money(data.variance)}</b>
+          <span>{data.variance >= 0 ? 'Trong ngân sách' : 'Vượt ngân sách'}</span>
+        </article>
+        <article>
+          <small>KHOẢN CAO NHẤT</small>
+          <b>{data.largestExpense ? shortMoney(data.largestExpense.plannedAmount) : '—'}</b>
+          <span>{data.largestExpense?.workContent || 'Chưa có dữ liệu'}</span>
+        </article>
+      </section>
+
+      <section className="admin-dashboard-grid">
+        <article className="admin-chart-card wide">
+          <header>
+            <div>
+              <h2>Biến động chi phí 12 tháng</h2>
+              <p>Cột chi phí thực tế đối chiếu đường ngân sách dự kiến từng tháng.</p>
+            </div>
+            <div className="admin-chart-legend">
+              <span className="actual">Thực tế (cột)</span>
+              <span className="planned">Dự kiến (đường)</span>
+            </div>
+          </header>
+
+          <div className="admin-line-chart">
+            <svg viewBox="0 0 770 272" role="img" aria-label="Biểu đồ cột và đường chi phí theo tháng">
+              <defs>
+                <linearGradient id="expActualBar" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#2997ff" stopOpacity={0.95} />
+                  <stop offset="100%" stopColor="#0071e3" stopOpacity={0.72} />
+                </linearGradient>
+                <linearGradient id="expOverBar" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#ff9f0a" stopOpacity={0.95} />
+                  <stop offset="100%" stopColor="#d97706" stopOpacity={0.76} />
+                </linearGradient>
+              </defs>
+              <line x1="68" y1="230" x2="754" y2="230" />
+              <line x1="68" y1="140" x2="754" y2="140" />
+              <line x1="68" y1="50" x2="754" y2="50" />
+              <text x="60" y="234" style={{ textAnchor: 'end', fontSize: 11.5 }}>0</text>
+              <text x="60" y="144" style={{ textAnchor: 'end', fontSize: 11.5 }}>{shortMoney(max / 2)}</text>
+              <text x="60" y="54" style={{ textAnchor: 'end', fontSize: 11.5 }}>{shortMoney(max)}</text>
+
+              {data.monthly.map((item, index) => {
+                const cx = 74 + index * stepX + stepX / 2;
+                const barW = Math.min(34, Math.max(18, stepX * 0.56));
+                const barH = Math.max(3, (item.actualAmount / max) * 180);
+                const over = item.plannedAmount > 0 && item.actualAmount > item.plannedAmount;
+                return (
+                  <g key={item.month}>
+                    <rect
+                      x={cx - barW / 2}
+                      y={230 - barH}
+                      width={barW}
+                      height={barH}
+                      rx={6}
+                      fill={over ? 'url(#expOverBar)' : 'url(#expActualBar)'}
+                    >
+                      <title>{`Tháng ${Number(item.month.slice(5))}: Thực tế ${money(item.actualAmount)} / Dự kiến ${money(item.plannedAmount)}`}</title>
+                    </rect>
+                    <text x={cx} y="254">
+                      T{Number(item.month.slice(5))}
+                    </text>
+                  </g>
+                );
+              })}
+
+              <polyline className="planned" points={plannedPoints} />
+              {data.monthly.map((item, index) => {
+                const cx = 74 + index * stepX + stepX / 2;
+                const cy = 230 - (item.plannedAmount / max) * 180;
+                return (
+                  <circle
+                    key={`pt-${item.month}`}
+                    cx={cx}
+                    cy={cy}
+                    r="4"
+                    fill="#5e5ce6"
+                    stroke="var(--color-surface)"
+                    strokeWidth="2"
+                  />
+                );
+              })}
+            </svg>
+          </div>
+        </article>
+
+        <article className="admin-chart-card">
+          <header>
+            <div>
+              <h2>Nhóm chi phí cao nhất</h2>
+              <p>Tỷ trọng theo ngân sách dự kiến.</p>
+            </div>
+          </header>
+          <div className="admin-bars-list">
+            {data.topCategories.map((item) => (
+              <div key={item.categoryId || item.categoryName}>
+                <span>
+                  <b>{item.categoryName}</b>
+                  <small>{money(item.amount)}</small>
+                </span>
+                <div>
+                  <i style={{ width: `${Math.min(100, item.percentage)}%` }} />
+                </div>
+                <em>{item.percentage}%</em>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className="admin-chart-card">
+          <header>
+            <div>
+              <h2>Chi phí theo đơn vị</h2>
+              <p>Top chi nhánh, công ty và phòng ban.</p>
+            </div>
+          </header>
+          <div className="admin-unit-list">
+            {data.byBusinessUnit.map((item, index) => (
+              <div key={item.businessUnitId}>
+                <span>{index + 1}</span>
+                <b>{item.businessUnitName}</b>
+                <em>{money(item.amount)}</em>
+              </div>
+            ))}
+          </div>
+        </article>
+      </section>
+    </>
+  );
 }
 
 function ExpenseDialog({ expense, branches, departments, items, categories, busy, onClose, onSave }: { expense: Expense | null; branches: ExpenseBranch[]; departments: ExpenseDepartment[]; items: ExpenseItem[]; categories: ExpenseCategory[]; busy: boolean; onClose: () => void; onSave: (input: ExpenseInput, invoiceFile?: File) => Promise<void> }) {

@@ -8,7 +8,7 @@ import { useAuth } from '@/features/auth/context/auth-context';
 import { useBulkSelection } from '@/features/administration/hooks/use-bulk-selection';
 import EmployeeAccountDialog from './employee-account-dialog';
 import {
-  createDepartment, createEmployee, listAmisHrSources, listDepartments,
+  createDepartment, createEmployee, deleteDepartment, listAmisHrSources, listDepartments,
   listHrEmployees, listJobTitles, syncAmisHr, updateDepartment, updateEmployee,
   deleteAmisHrStructure, deleteEmployee, deleteEmployees, refreshAmisHr,
 } from '../api/hr-api';
@@ -39,6 +39,7 @@ export default function HrManagementPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [employeeDialog, setEmployeeDialog] = useState<Employee | null | undefined>();
   const [departmentDialog, setDepartmentDialog] = useState<Department | null | undefined>();
+  const [departmentDeleteDialog, setDepartmentDeleteDialog] = useState<Department | null>(null);
   const [accountDialog, setAccountDialog] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -165,6 +166,19 @@ export default function HrManagementPage() {
     } finally { setBusy(''); }
   }
 
+  async function removeDepartment(softDelete: boolean) {
+    const department = departmentDeleteDialog;
+    if (!department) return;
+    setBusy('department-delete');
+    try {
+      const result = await deleteDepartment(request, department.id, softDelete);
+      setDepartmentDeleteDialog(null);
+      setToast(result.message);
+      if (departmentFilter === department.id) setDepartmentFilter('');
+      await load();
+    } finally { setBusy(''); }
+  }
+
   async function removeEmployee(item: Employee) {
     if (!await appDialog.confirm(`Xóa hồ sơ nhân viên “${item.fullName}” và toàn bộ dữ liệu chấm công liên quan? Tài khoản đăng nhập (nếu có) vẫn được giữ lại nhưng sẽ tự gỡ khỏi hồ sơ.`)) return;
     setBusy(item.id); setError('');
@@ -200,7 +214,7 @@ export default function HrManagementPage() {
     <section className="hr-summary">
       <article><span><Users /></span><div><small>TỔNG HỒ SƠ</small><b>{employees.length}</b></div></article>
       <article><span><Check /></span><div><small>ĐANG LÀM VIỆC</small><b>{active}</b></div></article>
-      <article><span><Folder /></span><div><small>PHÒNG BAN</small><b>{departments.filter((item) => item.unitType === 'DEPARTMENT').length}</b></div></article>
+      <article><span><Folder /></span><div><small>PHÒNG BAN ĐANG DÙNG</small><b>{departments.filter((item) => item.unitType === 'DEPARTMENT' && item.active).length}</b></div></article>
       <article><span><Plug /></span><div><small>ĐÃ GHÉP AMIS HR</small><b>{linked}</b></div></article>
       <article><span><KeyRound /></span><div><small>TÀI KHOẢN ĐÃ GẮN</small><b>{linkedAccounts}</b></div></article>
     </section>
@@ -223,10 +237,11 @@ export default function HrManagementPage() {
       </tbody></table>{!loading && !visibleEmployees.length && <div className="hr-empty">Chưa có nhân viên phù hợp bộ lọc.</div>}{loading && <div className="hr-empty">Đang tải dữ liệu…</div>}</div>
     </section>}
 
-    {tab === 'departments' && <section className="hr-department-grid">{departments.map((item) => <article key={item.id} className={!item.active ? 'inactive' : ''}><header><span>{item.unitType === 'COMPANY' ? <Building2 /> : <Folder />}</span><div><small>{item.code}</small><h2>{item.name}</h2></div>{canManage && item.unitType === 'DEPARTMENT' && <button onClick={() => setDepartmentDialog(item)}><Pencil /></button>}</header><dl><div><dt>Đơn vị cha</dt><dd>{item.parentName || 'Đơn vị gốc'}</dd></div><div><dt>Nhân sự hoạt động</dt><dd>{item.employeeCount}</dd></div><div><dt>Nguồn dữ liệu</dt><dd>{item.amisLinked ? 'AMIS HR' : 'Nội bộ'}</dd></div></dl><footer>{item.active ? 'Đang sử dụng' : 'Tạm dừng'}</footer></article>)}</section>}
+    {tab === 'departments' && <section className="hr-department-grid">{departments.map((item) => <article key={item.id} className={!item.active ? 'inactive' : ''}><header><span>{item.unitType === 'COMPANY' ? <Building2 /> : <Folder />}</span><div><small>{item.code}</small><h2>{item.name}</h2></div>{canManage && item.unitType === 'DEPARTMENT' && <div className="hr-department-actions"><button type="button" aria-label={`Chỉnh sửa ${item.name}`} onClick={() => setDepartmentDialog(item)}><Pencil /></button><button type="button" className="danger" aria-label={`Xóa ${item.name}`} disabled={Boolean(busy)} onClick={() => setDepartmentDeleteDialog(item)}><Trash2 /></button></div>}</header><dl><div><dt>Đơn vị cha</dt><dd>{item.parentName || 'Đơn vị gốc'}</dd></div><div><dt>Nhân sự hoạt động</dt><dd>{item.employeeCount}</dd></div><div><dt>Nguồn dữ liệu</dt><dd>{item.amisLinked ? 'AMIS HR' : 'Nội bộ'}</dd></div></dl><footer>{item.active ? 'Đang sử dụng' : 'Tạm dừng'}</footer></article>)}</section>}
 
     {employeeDialog !== undefined && <EmployeeDialog employee={employeeDialog} employees={employees} departments={departmentOptions} jobs={jobs} busy={busy === 'employee'} onClose={() => setEmployeeDialog(undefined)} onSave={saveEmployee} />}
     {departmentDialog !== undefined && <DepartmentDialog department={departmentDialog} departments={departmentOptions} busy={busy === 'department'} onClose={() => setDepartmentDialog(undefined)} onSave={saveDepartment} />}
+    {departmentDeleteDialog && <DepartmentDeleteDialog department={departmentDeleteDialog} busy={busy === 'department-delete'} onClose={() => setDepartmentDeleteDialog(null)} onDelete={removeDepartment} />}
     {accountDialog && <EmployeeAccountDialog employee={accountDialog} employees={employees} onClose={() => setAccountDialog(null)} onChanged={load} />}
     {toast && <div className="nova-admin-toast"><span><Check /></span>{toast}</div>}
   </div>;
@@ -262,6 +277,18 @@ function DepartmentDialog({ department, departments, busy, onClose, onSave }: { 
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể lưu phòng ban'); }
   }
   return <div className="nova-overlay"><section className="nova-dialog hr-dialog compact"><header><div><p>CƠ CẤU TỔ CHỨC</p><h2>{department ? 'Chỉnh sửa phòng ban' : 'Thêm phòng ban'}</h2></div><button onClick={onClose}><X /></button></header><form onSubmit={submit}><div className="nova-dialog-body"><label><span>Đơn vị cha</span><select name="parentId" defaultValue={department?.parentId ?? ''}><option value="">Công ty gốc</option>{departments.filter((item) => item.id !== department?.id).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><div className="nova-form-grid"><label><span>Mã phòng ban</span><input name="code" defaultValue={department?.code} pattern="[A-Za-z0-9._-]+" required maxLength={32} /></label><label><span>Tên phòng ban</span><input name="name" defaultValue={department?.name} required maxLength={255} /></label></div><label className="nova-switch-label"><span>Trạng thái</span><div><input type="checkbox" name="active" defaultChecked={department?.active ?? true} /><b>Cho phép sử dụng</b></div></label>{error && <div className="nova-form-error">{error}</div>}</div><footer><button type="button" className="nova-button secondary" onClick={onClose}>Hủy</button><button className="nova-button primary" disabled={busy}><Save />{busy ? 'Đang lưu…' : 'Lưu phòng ban'}</button></footer></form></section></div>;
+}
+
+function DepartmentDeleteDialog({ department, busy, onClose, onDelete }: { department: Department; busy: boolean; onClose: () => void; onDelete: (softDelete: boolean) => Promise<void> }) {
+  const [softDelete, setSoftDelete] = useState(true);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    try { await onDelete(softDelete); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể xóa phòng ban'); }
+  }
+  return <div className="nova-overlay"><section className="nova-dialog hr-dialog compact" role="dialog" aria-modal="true" aria-labelledby="department-delete-title"><header><div><p>CƠ CẤU TỔ CHỨC</p><h2 id="department-delete-title">Xóa phòng ban</h2><span>{department.name} · {department.code}</span></div><button type="button" disabled={busy} aria-label="Đóng" onClick={onClose}><X /></button></header><form onSubmit={(event) => void submit(event)}><div className="nova-dialog-body"><p className="hr-delete-guidance">Nếu còn dữ liệu liên kết, hãy chọn xóa mềm để giữ lịch sử, nhân sự và các bản ghi nghiệp vụ.</p><label className="hr-delete-choice"><input type="radio" name="deleteMode" checked={softDelete} onChange={() => setSoftDelete(true)} /><span><b>Ngừng sử dụng, giữ dữ liệu (xóa mềm)</b><small>Phòng ban sẽ bị ẩn khỏi các lựa chọn mới; mọi dữ liệu liên quan vẫn được giữ.</small></span></label><label className="hr-delete-choice"><input type="radio" name="deleteMode" checked={!softDelete} onChange={() => setSoftDelete(false)} /><span><b>Xóa hẳn</b><small>Chỉ xóa khi không có bản ghi nào tham chiếu. Backend sẽ chặn nếu vẫn còn liên kết.</small></span></label>{(department.employeeCount > 0 || department.amisLinked) && <div className="performance-error"><Trash2 />Đã phát hiện {department.employeeCount > 0 ? `${department.employeeCount} nhân sự hoạt động` : ''}{department.employeeCount > 0 && department.amisLinked ? ' và ' : ''}{department.amisLinked ? 'liên kết AMIS HR' : ''}. Nên chọn xóa mềm.</div>}{error && <div className="nova-form-error">{error}</div>}</div><footer><button type="button" className="nova-button secondary" disabled={busy} onClick={onClose}>Hủy</button><button className="nova-button danger" disabled={busy}><Trash2 />{busy ? 'Đang xử lý…' : softDelete ? 'Ngừng sử dụng phòng ban' : 'Xóa hẳn phòng ban'}</button></footer></form></section></div>;
 }
 
 function formatDate(value: string) {

@@ -144,6 +144,21 @@ export type DailyImportPreview = {
   }[];
 };
 
+export type PerformanceImportLayout = {
+  month: string;
+  enabled: boolean;
+  sheetName: string | null;
+  headerRow: number;
+  firstDataRow: number;
+  lastDataRow: number | null;
+  departmentColumn: string;
+  metricCodeColumn: string;
+  metricNameColumn: string;
+  subjectCodeColumn: string;
+  firstDayColumn: string;
+  lastDayColumn: string;
+};
+
 export type LeaderKpiIndicator = {
   code: string;
   name: string;

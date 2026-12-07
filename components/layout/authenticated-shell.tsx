@@ -82,7 +82,7 @@ const pageHeadings: Record<string, { eyebrow: string; title: string }> = {
   '/performance/goals': { eyebrow: 'HIỆU SUẤT', title: 'Mục tiêu & cấu hình KPI' },
   '/performance/data-entry': { eyebrow: 'HIỆU SUẤT', title: 'Nhập số liệu theo ngày' },
   '/performance/kpi-entry': { eyebrow: 'KPI TÍNH THƯỞNG', title: 'Nhập KPI theo ngày' },
-  '/performance/results': { eyebrow: 'KẾT QUẢ KPI', title: 'Dashboard KPI & thưởng' },
+  '/performance/results': { eyebrow: 'TỔNG QUAN', title: 'Dashboard KPI & thưởng' },
   '/performance/formulas': { eyebrow: 'HIỆU SUẤT', title: 'Công thức dashboard' },
   '/hr/employees': { eyebrow: 'HÀNH CHÍNH NHÂN SỰ', title: 'Nhân viên và phòng ban' },
   '/hr/attendance': { eyebrow: 'HÀNH CHÍNH NHÂN SỰ', title: 'Quản lý chấm công' },
@@ -103,19 +103,60 @@ function toShellLink(item: NavigationItem): ShellLink | null {
   };
 }
 
+function isOverviewGroupLabel(label: string): boolean {
+  const normalized = label.trim().toUpperCase();
+  return normalized === 'TỔNG QUAN' || normalized === 'DASHBOARD PHÒNG BAN';
+}
+
 function toShellGroups(items: NavigationItem[]): ShellGroup[] {
   const groups: ShellGroup[] = [];
   const direct: ShellLink[] = [];
+  let promotedResultsLink: ShellLink | null = null;
 
   items.forEach((item) => {
     const link = toShellLink(item);
-    if (link) direct.push(link);
+    if (link) {
+      if (link.href === '/performance/results') {
+        promotedResultsLink = link;
+      } else {
+        direct.push(link);
+      }
+    }
 
-    const children = item.children.map(toShellLink).filter((child): child is ShellLink => child !== null);
+    const children = item.children
+      .map(toShellLink)
+      .filter((child): child is ShellLink => child !== null)
+      .filter((child) => {
+        if (child.href === '/performance/results') {
+          promotedResultsLink = child;
+          return false;
+        }
+        return true;
+      });
     if (children.length) groups.push({ label: item.label.toUpperCase(), items: children });
   });
 
-  if (direct.length) groups.unshift({ label: 'TỔNG QUAN', items: direct });
+  if (direct.length) {
+    const existingOverview = groups.find((g) => isOverviewGroupLabel(g.label));
+    if (existingOverview) {
+      existingOverview.items = [...direct, ...existingOverview.items];
+    } else {
+      groups.unshift({ label: 'TỔNG QUAN', items: direct });
+    }
+  }
+
+  if (promotedResultsLink) {
+    const resultsItem: ShellLink = promotedResultsLink;
+    const overviewGroup = groups.find((g) => isOverviewGroupLabel(g.label));
+    if (overviewGroup) {
+      if (!overviewGroup.items.some((entry) => entry.href === resultsItem.href)) {
+        overviewGroup.items.push(resultsItem);
+      }
+    } else {
+      groups.unshift({ label: 'TỔNG QUAN', items: [resultsItem] });
+    }
+  }
+
   return groups;
 }
 
@@ -139,7 +180,6 @@ function fallbackGroups(permissions: string[]): ShellGroup[] {
   if (permissions.includes('SYSTEM.BACKUP.VIEW')) system.push({ href: '/system/backups', label: 'Sao lưu dữ liệu', icon: Database });
   if (permissions.includes('PERFORMANCE.GOAL.VIEW') || permissions.includes('PERFORMANCE.KPI.CONFIG.MANAGE')) performance.push({ href: '/performance/goals', label: 'Mục tiêu & cấu hình KPI', icon: Target });
   if (permissions.includes('PERFORMANCE.DATA.VIEW') || permissions.includes('PERFORMANCE.DATA.ENTER')) performance.push({ href: '/performance/kpi-entry', label: 'Nhập KPI theo ngày', icon: BadgeDollarSign });
-  if (permissions.includes('PERFORMANCE.RESULTS.VIEW')) performance.push({ href: '/performance/results', label: 'Dashboard KPI & thưởng', icon: BarChart3 });
   if (permissions.includes('PERFORMANCE.FORMULA.VIEW') || permissions.includes('PERFORMANCE.FORMULA.MANAGE')) performance.push({ href: '/performance/formulas', label: 'Công thức dashboard', icon: Calculator });
   if (permissions.includes('HR.VIEW')) humanResources.push({ href: '/hr/employees', label: 'Nhân viên & phòng ban', icon: Users });
   if (permissions.includes('HR.ATTENDANCE.VIEW')) humanResources.push({ href: '/hr/attendance', label: 'Quản lý chấm công', icon: Clock3 });
@@ -154,8 +194,9 @@ function fallbackGroups(permissions: string[]): ShellGroup[] {
   if (permissions.includes('DASHBOARD.SALES.VIEW')) dashboard.push({ href: '/dashboard/sales', label: 'Dashboard Kinh doanh', icon: Target });
   if (permissions.includes('DASHBOARD.ACCOUNTING.VIEW')) dashboard.push({ href: '/dashboard/accounting', label: 'Dashboard Tài chính', icon: Database });
   if (permissions.includes('DASHBOARD.HR_ADMIN.VIEW')) dashboard.push({ href: '/dashboard/hr-admin', label: 'Dashboard HCNS', icon: Users });
+  if (permissions.includes('PERFORMANCE.RESULTS.VIEW')) dashboard.push({ href: '/performance/results', label: 'Dashboard KPI & thưởng', icon: BarChart3, code: 'NAV_PERFORMANCE_RESULTS' });
   const groups: ShellGroup[] = [
-    { label: 'DASHBOARD PHÒNG BAN', items: dashboard },
+    { label: 'TỔNG QUAN', items: dashboard },
     { label: 'MỤC TIÊU & HIỆU SUẤT', items: performance },
     { label: 'HÀNH CHÍNH NHÂN SỰ', items: humanResources },
     { label: 'KIỂM SOÁT CNTT', items: informationTechnology },
@@ -244,7 +285,10 @@ export default function AuthenticatedShell({ children }: { children: React.React
   }, [request, status, user]);
 
   const heading = useMemo(() => pageHeadings[pathname] ?? pageHeadings['/dashboard'], [pathname]);
-  const isDashboardRoute = pathname === '/dashboard' || pathname.startsWith('/dashboard/');
+  const isDashboardRoute =
+    pathname === '/dashboard' ||
+    pathname.startsWith('/dashboard/') ||
+    pathname.startsWith('/performance/results');
 
   async function handleLogout() {
     if ('serviceWorker' in navigator) {

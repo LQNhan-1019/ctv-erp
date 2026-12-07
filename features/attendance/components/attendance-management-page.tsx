@@ -12,7 +12,7 @@ import AttendanceExportDialog from './attendance-export-dialog';
 import AttendanceImportDialog from './attendance-import-dialog';
 import {
   adjustAttendance, decideAttendanceAbsence, deleteAttendanceAbsenceFile, getAttendanceDashboard,
-  deleteAttendanceData, deleteAttendanceIdentifier, getTimesheet, listAttendanceIdentifiers, listEmployees, listShifts, listSources, saveAttendanceIdentifier, syncAmis,
+  deleteAttendanceData, deleteAttendanceIdentifier, getTimesheet, listAttendanceIdentifiers, listEmployees, listShifts, listSources, saveAttendanceIdentifier, syncAmis, syncDevice,
   listAttendanceAbsenceFiles, uploadAttendanceAbsenceFile,
 } from '../api/attendance-api';
 import type { AbsenceEvidenceFile, AttendanceDashboard, AttendanceIdentifier, AttendanceImportResult, AttendanceShift, AttendanceSource, DailyAttendance, EmployeeOption, Timesheet } from '../types/attendance';
@@ -133,7 +133,7 @@ export default function AttendanceManagementPage() {
 
     {!loading && tab === 'sync' && <SyncPanel request={request} sources={sources} employees={employees} canSync={canSync} busy={busy} execute={execute} />}
     {editingDay && <AttendanceDayDialog day={editingDay} request={request} download={download} close={() => setEditingDay(null)} saved={async () => { setMessage('Đã cập nhật ngày công.'); await load(); }} />}
-    <AttendanceExportDialog open={exportOpen} month={month} request={request} employees={employees} busy={busy} close={() => setExportOpen(false)} execute={execute} onExport={exportWorkbook} />
+    <AttendanceExportDialog open={exportOpen} month={month} request={request} busy={busy} close={() => setExportOpen(false)} execute={execute} onExport={exportWorkbook} />
     <AttendanceImportDialog open={importOpen} request={request} download={download} sources={sources} close={() => setImportOpen(false)} onImported={imported} />
   </div>;
 }
@@ -228,16 +228,130 @@ function Overview({ data }: { data: AttendanceDashboard }) {
 }
 
 function SyncPanel({ request, sources, employees, canSync, busy, execute }: { request: Request; sources: AttendanceSource[]; employees: EmployeeOption[]; canSync: boolean; busy: string; execute: (label: string, action: () => Promise<unknown>) => Promise<void> }) {
-  const filteredSources = sources.filter((item) => item.type === 'AMIS_TIMESHEET');
+  const filteredSources = sources.filter((item) => item.type === 'AMIS_TIMESHEET' || item.type === 'ATTENDANCE_DEVICE');
   const [sourceId, setSourceId] = useState('');
-  const selected = filteredSources.find((item) => item.id === sourceId) ?? filteredSources[0];
+  const selected = filteredSources.find((item) => item.id === sourceId) ?? filteredSources.find((item) => item.type === 'ATTENDANCE_DEVICE') ?? filteredSources[0];
   const selectedId = selected?.id ?? '';
+  const isDevice = selected?.type === 'ATTENDANCE_DEVICE';
   const [from, setFrom] = useState(currentMonth() + '-01'); const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
-  const [identifiers, setIdentifiers] = useState<AttendanceIdentifier[]>([]); const [externalId, setExternalId] = useState(''); const [employeeId, setEmployeeId] = useState('');
+  const [identifiers, setIdentifiers] = useState<AttendanceIdentifier[]>([]);
+  const [mappingDrafts, setMappingDrafts] = useState<Array<{ key: string; externalAttendanceId: string; employeeId: string }>>([]);
+  const [mappingSaving, setMappingSaving] = useState(false); const [mappingProgress, setMappingProgress] = useState(''); const [mappingError, setMappingError] = useState('');
   async function refreshIdentifiers() { if (!selectedId) return setIdentifiers([]); try { setIdentifiers(await listAttendanceIdentifiers(request, selectedId)); } catch { setIdentifiers([]); } }
   useEffect(() => { const timer = window.setTimeout(() => { if (!selectedId) setIdentifiers([]); else void listAttendanceIdentifiers(request, selectedId).then(setIdentifiers).catch(() => setIdentifiers([])); }, 0); return () => window.clearTimeout(timer); }, [request, selectedId]);
-  async function run(replaceExisting: boolean) { if (!selectedId) return; await execute('sync', () => syncAmis(request, selectedId, from, to, replaceExisting)); await refreshIdentifiers(); }
-  async function clear() { if (!selectedId || !await appDialog.confirm(`Xóa toàn bộ log AMIS từ ${from} đến ${to}?`)) return; await execute('delete-data', () => deleteAttendanceData(request, 'AMIS', selectedId, from, to)); }
-  async function saveMapping(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selectedId || !externalId || !employeeId) return; await execute('mapping', () => saveAttendanceIdentifier(request, { connectionId: selectedId, externalAttendanceId: externalId, employeeId, sourceEmployeeCode: null, sourceEmployeeName: null })); setExternalId(''); await refreshIdentifiers(); }
-  return <section className="attendance-panel attendance-sync"><header><div><h2>Nguồn dữ liệu AMIS</h2><p>Đồng bộ theo ID chấm công đã ánh xạ; giờ vào/ra là lượt đầu tiên và cuối cùng trong ngày. Import Excel vẫn nằm ở nút phía trên.</p></div></header>{!canSync ? <p>Bạn chỉ có quyền xem, không có quyền đồng bộ.</p> : <><div className="attendance-sync-grid"><label><span>Kết nối AMIS</span><select value={selectedId} onChange={(event) => setSourceId(event.target.value)} required><option value="">Chọn kết nối AMIS</option>{filteredSources.map((source) => <option key={source.id} value={source.id}>{source.name} · {source.code}</option>)}</select></label><label><span>Từ ngày</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} required /></label><label><span>Đến ngày</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} required /></label></div>{!filteredSources.length && <div className="nova-info-note"><TriangleAlert /><span>Chưa có kết nối AMIS chấm công đang hoạt động.</span></div>}<div className="attendance-sync-actions"><button className="nova-button primary" disabled={!selectedId || busy === 'sync'} onClick={() => void run(false)}><RefreshCw />Đồng bộ AMIS</button><button className="nova-button secondary" disabled={!selectedId || busy === 'sync'} onClick={async () => { if (await appDialog.confirm('Dữ liệu trong khoảng chọn sẽ được xóa và lấy lại. Tiếp tục?')) void run(true); }}><RefreshCw />Xóa & đồng bộ lại</button><button className="nova-button danger" disabled={!selectedId || busy === 'delete-data'} onClick={() => void clear()}><Trash2 />Xóa dữ liệu đã nạp</button></div><section className="attendance-identifier-panel"><header><div><h3>Ánh xạ ID chấm công → nhân viên ERP</h3><p>ID AMIS là mã nguồn riêng, không thay thế mã nhân viên.</p></div></header><form onSubmit={saveMapping}><input value={externalId} onChange={(event) => setExternalId(event.target.value)} placeholder="ID chấm công" required /><select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} required><option value="">Chọn nhân viên ERP</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.employeeCode} · {employee.fullName}</option>)}</select><button className="nova-button secondary" disabled={!selectedId || busy === 'mapping'}><Save />Lưu ánh xạ</button></form><div className="attendance-identifier-list">{identifiers.map((item) => <article key={item.id}><code>{item.externalAttendanceId}</code><span>→</span><div><b>{item.employeeName}</b><small>{item.employeeCode}</small></div><button className="danger" aria-label="Xóa ánh xạ" onClick={async () => { if (await appDialog.confirm('Xóa ánh xạ này?')) void execute('mapping-delete', () => deleteAttendanceIdentifier(request, item.id)).then(refreshIdentifiers); }}><Trash2 /></button></article>)}{selectedId && !identifiers.length && <p>Chưa có ánh xạ cho nguồn này.</p>}</div></section></>}</section>;
+  async function run(replaceExisting: boolean) { if (!selectedId) return; await execute('sync', () => isDevice ? syncDevice(request, selectedId, from, to, replaceExisting) : syncAmis(request, selectedId, from, to, replaceExisting)); await refreshIdentifiers(); }
+  async function clear() { if (!selectedId || !await appDialog.confirm(`Xóa toàn bộ log ${isDevice ? 'máy chấm công' : 'AMIS'} từ ${from} đến ${to}?`)) return; await execute('delete-data', () => deleteAttendanceData(request, isDevice ? 'DEVICE' : 'AMIS', selectedId, from, to)); }
+  function addMappingDraft() {
+    setMappingError('');
+    setMappingProgress('');
+    setMappingDrafts((current) => [...current, {
+      key: String(Date.now()) + '-' + Math.random().toString(36).slice(2),
+      externalAttendanceId: '',
+      employeeId: '',
+    }]);
+  }
+  async function saveMapping(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedId || mappingSaving || !mappingDrafts.length) return;
+    const rows = mappingDrafts.map((row) => ({ ...row, externalAttendanceId: row.externalAttendanceId.trim() }));
+    if (rows.some((row) => !row.externalAttendanceId || !row.employeeId)) {
+      setMappingError('Hãy nhập ID máy và chọn nhân viên cho tất cả các dòng.');
+      return;
+    }
+    if (new Set(rows.map((row) => row.externalAttendanceId)).size !== rows.length
+      || new Set(rows.map((row) => row.employeeId)).size !== rows.length) {
+      setMappingError('Danh sách đang có ID máy hoặc nhân viên bị lặp. Mỗi ID và mỗi nhân viên chỉ ánh xạ một lần cho nguồn này.');
+      return;
+    }
+
+    setMappingSaving(true);
+    setMappingError('');
+    setMappingProgress('Đang lưu 0/' + rows.length + ' ánh xạ…');
+    let savedCount = 0;
+    try {
+      for (const row of rows) {
+        const saved = await saveAttendanceIdentifier(request, {
+          connectionId: selectedId,
+          externalAttendanceId: row.externalAttendanceId,
+          employeeId: row.employeeId,
+          sourceEmployeeCode: null,
+          sourceEmployeeName: null,
+        });
+        setIdentifiers((current) => [
+          ...current.filter((item) => item.externalAttendanceId !== saved.externalAttendanceId && item.employeeId !== saved.employeeId),
+          saved,
+        ].sort((left, right) => left.employeeName.localeCompare(right.employeeName, 'vi')));
+        setMappingDrafts((current) => current.filter((item) => item.key !== row.key));
+        savedCount += 1;
+        setMappingProgress('Đang lưu ' + savedCount + '/' + rows.length + ' ánh xạ…');
+      }
+      setMappingProgress('Đã lưu ' + savedCount + ' ánh xạ cho ' + (selected?.name ?? 'nguồn đã chọn') + '.');
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : 'Không thể lưu ánh xạ.';
+      setMappingError('Đã lưu ' + savedCount + '/' + rows.length + '. Các dòng chưa lưu vẫn được giữ lại. ' + detail);
+    } finally {
+      setMappingSaving(false);
+    }
+  }
+  async function removeMapping(item: AttendanceIdentifier) {
+    if (!await appDialog.confirm('Xóa ánh xạ này?')) return;
+    setMappingSaving(true);
+    setMappingError('');
+    try {
+      await deleteAttendanceIdentifier(request, item.id);
+      setIdentifiers((current) => current.filter((currentItem) => currentItem.id !== item.id));
+      setMappingProgress('Đã xóa ánh xạ ' + item.externalAttendanceId + '.');
+    } catch (cause) {
+      setMappingError(cause instanceof Error ? cause.message : 'Không thể xóa ánh xạ.');
+    } finally {
+      setMappingSaving(false);
+    }
+  }
+  return <section className="attendance-panel attendance-sync">
+    <header><div><h2>Lấy dữ liệu chấm công</h2><p>Chọn kết nối AMIS hoặc máy chấm công, đặt khoảng ngày rồi lấy log vào bảng công. ID nguồn chưa khớp sẽ hiện trong danh sách ánh xạ.</p></div></header>
+    {!canSync ? <p>Bạn chỉ có quyền xem, không có quyền đồng bộ.</p> : <>
+      <div className="attendance-sync-grid">
+        <label><span>Nguồn chấm công</span><select value={selectedId} disabled={mappingSaving || mappingDrafts.length > 0} onChange={(event) => { setSourceId(event.target.value); setMappingError(''); setMappingProgress(''); }} required><option value="">Chọn AMIS hoặc máy chấm công</option>{filteredSources.map((source) => <option key={source.id} value={source.id}>{source.type === 'ATTENDANCE_DEVICE' ? 'Máy' : 'AMIS'} · {source.name} · {source.code}</option>)}</select></label>
+        <label><span>Từ ngày</span><input type="date" value={from} onChange={(event) => setFrom(event.target.value)} required /></label>
+        <label><span>Đến ngày</span><input type="date" value={to} onChange={(event) => setTo(event.target.value)} required /></label>
+      </div>
+      {!filteredSources.length && <div className="nova-info-note"><TriangleAlert /><span>Chưa có kết nối AMIS hoặc máy chấm công đang hoạt động. Tạo kết nối trong Cấu hình hệ thống → Kết nối hệ thống.</span></div>}
+      {isDevice && <div className="nova-info-note"><TriangleAlert /><span>Máy cần được kết nối mạng từ backend. UDP legacy chỉ hỗ trợ thiết bị ZKTeco tương thích; TCP/IP cần URL connector/SDK của hãng.</span></div>}
+      <div className="attendance-sync-actions">
+        <button className="nova-button primary" disabled={!selectedId || busy === 'sync'} onClick={() => void run(false)}><RefreshCw />{isDevice ? 'Lấy log từ máy' : 'Đồng bộ AMIS'}</button>
+        <button className="nova-button secondary" disabled={!selectedId || busy === 'sync'} onClick={async () => { if (await appDialog.confirm('Log trong khoảng ngày chọn sẽ bị xóa rồi đọc lại từ nguồn. Tiếp tục?')) void run(true); }}><RefreshCw />Xóa & lấy lại</button>
+        <button className="nova-button danger" disabled={!selectedId || busy === 'delete-data'} onClick={() => void clear()}><Trash2 />Xóa log đã nạp</button>
+      </div>
+      <details className="attendance-identifier-panel">
+        <summary><b>Hướng dẫn kết nối máy và cấu hình IP / biến môi trường</b></summary>
+        <ol className="attendance-connection-guide">
+          <li>Trong <b>Cấu hình hệ thống → Kết nối hệ thống</b>, thêm loại <b>Máy chấm công trực tiếp</b>, nhập mã máy, model, IP LAN cố định (hoặc DDNS), cổng thiết bị, rồi lưu và kiểm tra kết nối.</li>
+          <li>IP/cổng phải truy cập được từ máy chạy backend. Dùng DHCP reservation để IP không đổi; nếu backend chạy Docker, kiểm tra container có route tới LAN thiết bị. Không nhập IP máy vào phần URL connector.</li>
+          <li>Chọn <b>UDP legacy</b> cho ZKTeco tương thích (mặc định cổng 4370, cần mở UDP). Chọn <b>TCP/IP qua SDK</b> khi có connector của hãng; URL lấy log phải truy cập được từ backend và trả danh sách sự kiện.</li>
+          <li>Ô tên biến chỉ lưu tên, ví dụ <code>ERP_ATTENDANCE_DEVICE_KEY</code> hoặc <code>ERP_ATTENDANCE_CONNECTOR_TOKEN</code>. Đặt giá trị thật trong môi trường của tiến trình/container backend rồi khởi động lại backend. Không đặt secret trong frontend.</li>
+          <li>Sau khi kết nối hoạt động, chọn máy ở ô Nguồn chấm công, chọn ngày và bấm <b>Lấy log từ máy</b>. Ghép ID máy với nhân viên ERP ở phần ánh xạ phía dưới nếu hệ thống chưa tự ghép bằng mã nhân viên.</li>
+        </ol>
+      </details>
+      <section className="attendance-identifier-panel"><header><div><h3>Ánh xạ ID máy / AMIS → nhân viên ERP</h3><p>ID chấm công là mã riêng của nguồn, có thể khác mã nhân viên ERP.</p></div></header>
+        <form onSubmit={saveMapping}>
+          <div className="attendance-mapping-drafts">
+            {mappingDrafts.map((row, index) => <div className="attendance-mapping-draft-row" key={row.key}>
+              <input value={row.externalAttendanceId} onChange={(event) => setMappingDrafts((current) => current.map((item) => item.key === row.key ? { ...item, externalAttendanceId: event.target.value } : item))} placeholder="ID chấm công trên máy" aria-label={'ID chấm công dòng ' + (index + 1)} required disabled={mappingSaving} />
+              <select value={row.employeeId} onChange={(event) => setMappingDrafts((current) => current.map((item) => item.key === row.key ? { ...item, employeeId: event.target.value } : item))} aria-label={'Nhân viên dòng ' + (index + 1)} required disabled={mappingSaving}>
+                <option value="">Chọn nhân viên ERP</option>
+                {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.employeeCode} · {employee.fullName}</option>)}
+              </select>
+              <button type="button" className="attendance-mapping-remove" aria-label={'Bỏ dòng ' + (index + 1)} title="Bỏ dòng" disabled={mappingSaving} onClick={() => setMappingDrafts((current) => current.filter((item) => item.key !== row.key))}><Trash2 /></button>
+            </div>)}
+          </div>
+          <div className="attendance-mapping-actions">
+            <button type="button" className="nova-button secondary" disabled={!selectedId || mappingSaving} onClick={addMappingDraft}><Users />Thêm dòng ánh xạ</button>
+            <button type="submit" className="nova-button primary" disabled={!selectedId || !mappingDrafts.length || mappingSaving}><Save />{mappingSaving ? mappingProgress : 'Lưu ' + mappingDrafts.length + ' ánh xạ'}</button>
+          </div>
+        </form>
+        {mappingProgress && <p className="attendance-mapping-progress" role="status">{mappingProgress}</p>}
+        {mappingError && <div className="attendance-mapping-error" role="alert"><TriangleAlert />{mappingError}</div>}
+        <div className="attendance-identifier-list">{identifiers.map((item) => <article key={item.id}><code>{item.externalAttendanceId}</code><span>→</span><div><b>{item.employeeName}</b><small>{item.employeeCode}</small></div><button className="danger" aria-label="Xóa ánh xạ" disabled={mappingSaving} onClick={() => void removeMapping(item)}><Trash2 /></button></article>)}{selectedId && !identifiers.length && <p>Chưa có ánh xạ cho nguồn này.</p>}</div>
+      </section>
+    </>}</section>;
 }

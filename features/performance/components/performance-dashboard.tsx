@@ -1,26 +1,37 @@
 'use client';
 
-import { BadgeDollarSign, Building2, CircleAlert, Gauge, RefreshCw, Target, TriangleAlert } from 'lucide-react';
+import {
+  BadgeDollarSign,
+  CircleAlert,
+  Gauge,
+  RefreshCw,
+  Target,
+  TriangleAlert,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
-import DashboardPeriodPicker from '@/components/ui/dashboard-period-picker';
+import DashboardPeriodPicker, { dashboardPeriodLabel } from '@/components/ui/dashboard-period-picker';
 import { useAuth } from '@/features/auth/context/auth-context';
 import { useApiResource } from '@/lib/api/use-api-resource';
-import { getScopedKpiDashboard, type KpiDepartment } from '../api/performance-api';
-import KpiMonthlyTrend from './kpi-monthly-trend';
-import ExactValue from './exact-value';
-import { metricValue, exactNumber } from './kpi-value-format';
-import type { KpiDashboard, KpiMetricResult, KpiUnitResult } from '../types/performance';
-import {
-  AlertList, ComparisonTable, DashboardSection, MetricCard, ProgressDonut,
-  type DashboardAlert, type DashboardTone, type TableColumn,
-} from './dashboard-widgets';
-import { layoutStyle, useDashboardLayout } from './dashboard-layout-runtime';
 import type { DashboardWidgetLayout } from '@/features/settings/types/dashboard-layout';
-
-type UnitRow = { id: string; name: string; metrics: KpiMetricResult[]; progress: number };
+import { getScopedKpiDashboard, type KpiDepartment } from '../api/performance-api';
+import type { KpiDashboard, KpiMetricResult, KpiUnitResult } from '../types/performance';
+import { layoutStyle, useDashboardLayout } from './dashboard-layout-runtime';
+import {
+  AlertList,
+  DashboardSection,
+  MetricCard,
+  type DashboardAlert,
+  type DashboardTone,
+} from './dashboard-widgets';
+import KpiMonthlyTrend from './kpi-monthly-trend';
+import { exactNumber, metricValue } from './kpi-value-format';
+import UnitPerformanceBoard from './unit-performance-board';
 
 const executiveLayoutDefaults: DashboardWidgetLayout[] = [
-  'company-overview', 'finance-summary', 'sales-summary', 'people-summary',
+  'company-overview',
+  'finance-summary',
+  'sales-summary',
+  'people-summary',
 ].map((widgetKey) => ({ widgetKey, visible: true, width: 'FULL' }));
 
 function currentMonth() {
@@ -49,100 +60,359 @@ function Metric({ metric, tone = 'blue' }: { metric: KpiMetricResult; tone?: Das
   const actual = metricValue(metric.mtd, metric.unitOfMeasure, metric.conversionFactor);
   const target = metricValue(metric.monthlyTarget, metric.unitOfMeasure, metric.conversionFactor);
   const gap = metricValue(metric.targetGap, metric.unitOfMeasure, metric.conversionFactor);
-  return <MetricCard
-    label={metric.name}
-    value={actual.compact}
-    exact={`MTD: ${actual.exact} · MP: ${target.exact} · MTG: ${gap.exact}`}
-    caption={`MP ${target.compact} · MTG ${gap.compact}`}
-    progress={metric.completionPercent}
-    icon={Target}
-    tone={tone}
-  />;
+  return (
+    <MetricCard
+      label={metric.name}
+      value={actual.compact}
+      exact={`MTD: ${actual.exact} · MP: ${target.exact} · MTG: ${gap.exact}`}
+      targetText={target.compact}
+      gapText={gap.compact}
+      progress={metric.completionPercent}
+      icon={Target}
+      tone={tone}
+    />
+  );
 }
 
 function UnitMetrics({ unit, tone }: { unit: KpiUnitResult; tone: DashboardTone }) {
-  return <div className="executive-department-metrics">
-    {unit.metrics.map((metric) => <Metric key={metric.definitionId} metric={metric} tone={tone}/>)}
-    <MetricCard label="Thành tiền" value={money(unit.actualFund)} exact={`Thành tiền: ${exactNumber(unit.actualFund)} đồng · Quỹ phân bổ: ${exactNumber(unit.allocatedFund)} đồng`} caption={`Quỹ phân bổ ${money(unit.allocatedFund)}`} progress={unit.fundCompletionPercent} icon={BadgeDollarSign} tone="amber"/>
-  </div>;
-}
-
-function OperationsTable({ units, title }: { units: KpiUnitResult[]; title: string }) {
-  const rows: UnitRow[] = units.map((unit) => ({ id: unit.id, name: unit.name, metrics: unit.metrics, progress: averageProgress(unit) }));
-  const labels = units[0]?.metrics ?? [];
-  const columns: TableColumn<UnitRow>[] = [
-    { key: 'name', label: title, render: (row) => <b className="executive-row-name"><i/>{row.name}</b> },
-    ...[0, 1, 2].map((index): TableColumn<UnitRow> => ({
-      key: `metric-${index}`, label: labels[index]?.name ?? `Chỉ tiêu ${index + 1}`, align: 'right',
-      render: (row) => row.metrics[index] ? <ExactValue exact={metricValue(row.metrics[index].mtd, row.metrics[index].unitOfMeasure, row.metrics[index].conversionFactor).exact}>{metricValue(row.metrics[index].mtd, row.metrics[index].unitOfMeasure, row.metrics[index].conversionFactor).compact}</ExactValue> : '—',
-    })),
-    { key: 'progress', label: 'TL% bình quân', align: 'right', render: (row) => <b>{number(row.progress)}%</b> },
-  ];
-  return <ComparisonTable columns={columns} rows={rows}/>;
+  return (
+    <div className="executive-department-metrics">
+      {unit.metrics.map((metric) => (
+        <Metric key={metric.definitionId} metric={metric} tone={tone} />
+      ))}
+      <MetricCard
+        label="Quỹ thưởng tạm tính"
+        value={money(unit.actualFund)}
+        exact={`Thành tiền: ${exactNumber(unit.actualFund)} đồng · Quỹ phân bổ: ${exactNumber(unit.allocatedFund)} đồng`}
+        targetText={money(unit.allocatedFund)}
+        gapText={money(Math.max(0, unit.allocatedFund - unit.actualFund))}
+        progress={unit.fundCompletionPercent}
+        icon={BadgeDollarSign}
+        tone="amber"
+      />
+    </div>
+  );
 }
 
 export default function PerformanceDashboard({ department }: { department?: KpiDepartment }) {
   const { request } = useAuth();
-  const dashboardLayout = useDashboardLayout(request, department === 'sales' ? 'SALES' : department === 'accounting' ? 'ACCOUNTING' : department === 'hr-admin' ? 'HR_ADMIN' : 'EXECUTIVE', executiveLayoutDefaults);
+  const dashboardLayout = useDashboardLayout(
+    request,
+    department === 'sales'
+      ? 'SALES'
+      : department === 'accounting'
+        ? 'ACCOUNTING'
+        : department === 'hr-admin'
+          ? 'HR_ADMIN'
+          : 'EXECUTIVE',
+    executiveLayoutDefaults,
+  );
   const [month, setMonth] = useState(currentMonth);
   const [trendRevision, setTrendRevision] = useState(0);
-  const { data, error, loading, refresh: refreshCurrent } = useApiResource<KpiDashboard>({
+  const {
+    data,
+    error,
+    loading,
+    refresh: refreshCurrent,
+  } = useApiResource<KpiDashboard>({
     key: `executive-kpi-dashboard:${department ?? 'all'}:${month}`,
     load: () => getScopedKpiDashboard(request, month, department),
   });
-  const refresh = () => { refreshCurrent(); setTrendRevision(value => value + 1); };
+  const refresh = () => {
+    refreshCurrent();
+    setTrendRevision((value) => value + 1);
+  };
 
   const units = useMemo(() => data?.units ?? [], [data]);
-  const board = department ? units.find((unit) => unit.type === 'DEPARTMENT') : units.find((unit) => unit.code === 'BOARD');
+  const board = department
+    ? units.find((unit) => unit.type === 'DEPARTMENT')
+    : units.find((unit) => unit.code === 'BOARD');
   const departments = units.filter((unit) => unit.type === 'DEPARTMENT' && unit.id !== board?.id);
   const regions = units.filter((unit) => unit.type === 'REGION');
   const vehicles = units.filter((unit) => unit.type === 'VEHICLE');
   const stations = units.filter((unit) => unit.type === 'STATION');
   const allMetrics = units.flatMap((unit) => unit.metrics.map((metric) => ({ unit, metric })));
-  const alerts: DashboardAlert[] = allMetrics.filter(({ metric }) => metric.completionPercent < 85)
-    .sort((a, b) => a.metric.completionPercent - b.metric.completionPercent).slice(0, 6)
+
+  const overallCompletion = allMetrics.length
+    ? allMetrics.reduce((sum, item) => sum + item.metric.completionPercent, 0) / allMetrics.length
+    : 0;
+
+  const alerts: DashboardAlert[] = allMetrics
+    .filter(({ metric }) => metric.completionPercent < 85)
+    .sort((a, b) => a.metric.completionPercent - b.metric.completionPercent)
+    .slice(0, 6)
     .map(({ unit, metric }) => ({
       id: metric.definitionId,
       severity: metric.completionPercent < 60 ? 'danger' : 'warning',
       title: `${unit.name} · ${metric.name}`,
-      detail: `${unit.name}: ${metric.name}. Thực tế MTD ${metricValue(metric.mtd, metric.unitOfMeasure, metric.conversionFactor).compact}; mục tiêu tháng MP ${metricValue(metric.monthlyTarget, metric.unitOfMeasure, metric.conversionFactor).compact}. Hoàn thành ${number(metric.completionPercent)}%; khoảng cách mục tiêu ${metricValue(metric.targetGap, metric.unitOfMeasure, metric.conversionFactor).compact}. Cảnh báo vì tỷ lệ dưới 85% mục tiêu tháng, chưa điều chỉnh theo số ngày đã qua. Kỳ ${month}, dữ liệu đến ${data?.dataThrough ?? '—'}.`,
-      meta: `${number(metric.completionPercent)}% · ${metric.unitOfMeasure}`,
+      detail: `${unit.name}: ${metric.name}. Thực tế MTD ${metricValue(metric.mtd, metric.unitOfMeasure, metric.conversionFactor).compact}; mục tiêu tháng MP ${metricValue(metric.monthlyTarget, metric.unitOfMeasure, metric.conversionFactor).compact}. Hoàn thành ${number(metric.completionPercent)}%; khoảng cách mục tiêu ${metricValue(metric.targetGap, metric.unitOfMeasure, metric.conversionFactor).compact}. Kỳ ${month}, dữ liệu đến ${data?.dataThrough ?? '—'}.`,
+      meta: `Đạt ${number(metric.completionPercent, 1)}% · ${metric.unitOfMeasure}`,
     }));
-  if (!alerts.length && units.length) alerts.push({ id: 'healthy', severity: 'success', title: 'Không có KPI dưới ngưỡng cảnh báo', detail: 'Không có chỉ tiêu nào dưới 85% MP. Đây là ngưỡng so với mục tiêu cả tháng, không phải dự báo tiến độ theo ngày.' });
-  const title = department === 'sales' ? 'Điều hành Kinh doanh' : department === 'accounting' ? 'Tài chính - Kế toán' : department === 'hr-admin' ? 'Hành chính Nhân sự' : 'Tổng quan điều hành';
 
-  return <div className="nova-account-page executive-page kpi-readable-dashboard">
-    <header className="executive-header"><div><p className="nova-eyebrow">CTV · DASHBOARD KPI</p><h1>{title}</h1><span>MTD được tính realtime từ số liệu nghiệp vụ nhân viên nhập và đối chiếu với MP của từng đơn vị.</span></div><div className="executive-controls"><DashboardPeriodPicker type="MONTH" value={month} allowedTypes={['MONTH']} onChange={(_, value) => setMonth(value)}/><button className="executive-refresh" type="button" onClick={refresh} disabled={loading}><RefreshCw size={17} className={loading ? 'spinning' : ''}/><span>Làm mới dữ liệu<small>{data?.dataThrough ?? 'Chưa có kỳ dữ liệu'}</small></span></button></div></header>
+  if (!alerts.length && units.length) {
+    alerts.push({
+      id: 'healthy',
+      severity: 'success',
+      title: 'Tất cả KPI đều đạt từ 85% mục tiêu trở lên',
+      detail:
+        'Không có chỉ tiêu nào dưới ngưỡng cảnh báo 85% MP trong kỳ báo cáo đang chọn.',
+    });
+  }
 
-    <nav className="executive-jump"><span>Xem nhanh</span><a href="#company">{department ? 'Tổng quan phòng ban' : 'Toàn công ty'}</a><a href="#monthly">Theo tháng</a>{!!departments.length && <a href="#departments">Phòng ban</a>}{!!regions.length && <a href="#regions">Khu vực</a>}{!!stations.length && <a href="#stations">CHXD</a>}{!!vehicles.length && <a href="#vehicles">Xe bồn</a>}</nav>
-    {loading && <div className="performance-state"><span className="nova-session-spinner"/>Đang tính MTD, MP và tiền thưởng…</div>}
-    {error && <div className="performance-error"><TriangleAlert/>{error}<button className="nova-button secondary" onClick={refresh}>Thử lại</button></div>}
+  const title =
+    department === 'sales'
+      ? 'Điều hành Kinh doanh'
+      : department === 'accounting'
+        ? 'Tài chính - Kế toán'
+        : department === 'hr-admin'
+          ? 'Hành chính Nhân sự'
+          : 'Tổng quan điều hành';
 
-    {!loading && !error && !units.length && <div className="performance-empty"><CircleAlert/><h2>Chưa có cấu hình KPI cho tháng này</h2><p>Hãy sao chép cấu hình tháng hoặc import file KPI chuẩn.</p></div>}
-    <DashboardSection id="monthly" eyebrow="KẾT QUẢ THEO THÁNG" title="Biến động thực tế và mục tiêu" tone="blue" style={{ order: 11 }}>
-      <KpiMonthlyTrend department={department} revision={trendRevision}/>
-    </DashboardSection>
-    {!loading && !error && !!units.length && <>
-      <DashboardSection id="company" eyebrow={department ? 'KẾT QUẢ PHÒNG BAN' : 'KẾT QUẢ TOÀN CÔNG TY'} title="MTD so với MP" description={`${allMetrics.length} chỉ tiêu · dữ liệu đến ${data?.dataThrough ?? '—'}`} tone="blue" style={{ order: 10 }}>
-        {board && <UnitMetrics unit={board} tone="blue"/>}
-        <div className="executive-overview-row" style={departments.length ? undefined : { gridTemplateColumns: 'minmax(0,1fr)' }}>
-          {!!departments.length && <article className="executive-widget wide"><header><div><span>TIẾN ĐỘ PHÒNG BAN</span><h3>So sánh tỷ lệ hoàn thành KPI</h3></div><b>{departments.length} phòng ban</b></header>
-            <div className="kpi-executive-department-list">{departments.map((unit) => <article key={unit.id}><div><Building2/><span><b>{unit.name}</b><small>{unit.metrics.map((metric) => `${metric.name}: ${metricValue(metric.mtd, metric.unitOfMeasure, metric.conversionFactor).compact} / ${metricValue(metric.monthlyTarget, metric.unitOfMeasure, metric.conversionFactor).compact}`).join(' · ')}</small></span></div><ProgressDonut value={averageProgress(unit)} label="TL% bình quân" detail={`Thành tiền ${money(unit.actualFund)}`} tone="green"/></article>)}</div>
-          </article>}
-          <article className="executive-widget alerts"><header><div><span>CẢNH BÁO KPI</span><h3>Chỉ tiêu cần theo dõi</h3></div><b>{alerts.filter((item) => item.severity !== 'success').length}</b></header><AlertList items={alerts}/></article>
+  return (
+    <div className="nova-account-page executive-page kpi-readable-dashboard has-floating-period">
+      <DashboardPeriodPicker
+        variant="floating"
+        type="MONTH"
+        value={month}
+        allowedTypes={['MONTH']}
+        onChange={(_, value) => setMonth(value)}
+      />
+
+      <header className="executive-header">
+        <div>
+          <p className="nova-eyebrow">
+            CTV · DASHBOARD ĐIỀU HÀNH KPI · {dashboardPeriodLabel('MONTH', month).toUpperCase()}
+          </p>
+          <h1>{title}</h1>
+          <span>
+            Số liệu thực tế (MTD) tự động tổng hợp theo thời gian thực và đối chiếu trực quan với mục tiêu tháng (MP) của từng đơn vị.
+          </span>
         </div>
+        <div className="executive-controls is-compact">
+          <button
+            className="executive-refresh"
+            type="button"
+            onClick={refresh}
+            disabled={loading}
+          >
+            <RefreshCw size={17} className={loading ? 'spinning' : ''} />
+            <span>
+              Làm mới dữ liệu
+              <small>{data?.dataThrough ? `Đến ${data.dataThrough}` : 'Chưa có kỳ dữ liệu'}</small>
+            </span>
+          </button>
+        </div>
+      </header>
+
+      <nav className="executive-jump" aria-label="Điều hướng nhanh các phân khu">
+        <span>Xem nhanh</span>
+        <a href="#company">{department ? 'Tổng quan phòng ban' : 'Toàn công ty'}</a>
+        <a href="#monthly">Xu hướng tháng</a>
+        {!!departments.length && <a href="#departments">Phòng ban</a>}
+        {!!regions.length && <a href="#regions">Khu vực</a>}
+        {!!stations.length && <a href="#stations">CHXD</a>}
+        {!!vehicles.length && <a href="#vehicles">Xe bồn</a>}
+      </nav>
+
+      {loading && (
+        <div className="performance-state">
+          <span className="nova-session-spinner" />
+          Đang tổng hợp MTD, MP và quỹ thưởng các đơn vị…
+        </div>
+      )}
+
+      {error && (
+        <div className="performance-error">
+          <TriangleAlert />
+          <span>{error}</span>
+          <button className="nova-button secondary compact" onClick={refresh}>
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {!loading && !error && !units.length && (
+        <div className="performance-empty">
+          <CircleAlert />
+          <h2>Chưa có cấu hình KPI cho tháng này</h2>
+          <p>Hãy sao chép cấu hình từ tháng trước hoặc import file KPI chuẩn của công ty.</p>
+        </div>
+      )}
+
+      {!loading && !error && !!units.length && (
+        <section className="executive-hero-strip" style={{ order: 5 }} aria-label="Chỉ số tổng hợp kỳ">
+          <article>
+            <small>Chỉ tiêu đang theo dõi</small>
+            <strong>{allMetrics.length}</strong>
+            <span>Trên {units.length} đơn vị / bộ phận</span>
+          </article>
+          <article>
+            <small>Hoàn thành bình quân</small>
+            <strong className={overallCompletion >= 100 ? 'good' : overallCompletion >= 85 ? 'watch' : 'risk'}>
+              {number(overallCompletion, 1)}%
+            </strong>
+            <span>Trung bình toàn bộ KPI trong kỳ</span>
+          </article>
+          <article>
+            <small>Quỹ thưởng thực tế</small>
+            <strong>{money(data?.totalActualFund ?? 0)}</strong>
+            <span>Tự tính theo mức đạt KPI</span>
+          </article>
+          <article>
+            <small>Quỹ thưởng phân bổ</small>
+            <strong>{money(data?.totalAllocatedFund ?? 0)}</strong>
+            <span>
+              Đạt{' '}
+              {data?.totalAllocatedFund
+                ? `${number(((data.totalActualFund ?? 0) / data.totalAllocatedFund) * 100, 1)}%`
+                : '0%'}{' '}
+              quỹ kỳ này
+            </span>
+          </article>
+        </section>
+      )}
+
+      {!loading && !error && !!units.length && (
+        <>
+          <DashboardSection
+            id="company"
+            eyebrow={department ? 'KẾT QUẢ TRỌNG TÂM PHÒNG BAN' : 'KẾT QUẢ TOÀN CÔNG TY'}
+            title="Thực tế lũy kế (MTD) đối chiếu mục tiêu (MP)"
+            description={`${allMetrics.length} chỉ tiêu · cập nhật dữ liệu đến ngày ${data?.dataThrough ?? '—'}`}
+            tone="blue"
+            style={{ order: 10 }}
+          >
+            {board && <UnitMetrics unit={board} tone="blue" />}
+
+            <div
+              className="executive-overview-row"
+              style={departments.length ? undefined : { gridTemplateColumns: 'minmax(0,1fr)' }}
+            >
+              {!!departments.length && (
+                <article className="executive-widget wide">
+                  <header>
+                    <div>
+                      <span>SO SÁNH PHÒNG BAN</span>
+                      <h3>Biểu đồ tỷ lệ hoàn thành KPI các phòng ban</h3>
+                    </div>
+                    <b>{departments.length} phòng ban</b>
+                  </header>
+                  <div className="executive-widget-pad">
+                    <UnitPerformanceBoard units={departments} title="Phòng ban" compact />
+                  </div>
+                </article>
+              )}
+
+              <article className="executive-widget alerts">
+                <header>
+                  <div>
+                    <span>CẢNH BÁO TIẾN ĐỘ</span>
+                    <h3>Chỉ tiêu cần tập trung đẩy mạnh</h3>
+                  </div>
+                  <b>{alerts.filter((item) => item.severity !== 'success').length}</b>
+                </header>
+                <div className="executive-widget-pad">
+                  <AlertList items={alerts} />
+                </div>
+              </article>
+            </div>
+          </DashboardSection>
+        </>
+      )}
+
+      <DashboardSection
+        id="monthly"
+        eyebrow="BIẾN ĐỘNG ĐA KỲ"
+        title="Biểu đồ xu hướng thực tế và mục tiêu theo tháng"
+        tone="blue"
+        style={{ order: 15 }}
+      >
+        <KpiMonthlyTrend department={department} revision={trendRevision} />
       </DashboardSection>
 
+      {!loading && !error && !!units.length && (
+        <>
+          {!!departments.length && (
+            <DashboardSection
+              id="departments"
+              eyebrow="CHI TIẾT PHÒNG BAN"
+              title="Kết quả KPI theo từng đơn vị phụ trách"
+              description="Mỗi thẻ hiển thị rõ số lũy kế MTD, mục tiêu MP, khoảng cách còn lại và thanh tiến độ."
+              tone="green"
+              style={{ ...layoutStyle(dashboardLayout, 'finance-summary'), order: 20 }}
+            >
+              <div className="kpi-executive-unit-sections">
+                {departments.map((unit, index) => (
+                  <article key={unit.id}>
+                    <header>
+                      <div>
+                        <span>PHÒNG BAN</span>
+                        <h3>{unit.name}</h3>
+                      </div>
+                      <b className={averageProgress(unit) >= 100 ? 'good' : ''}>
+                        {number(averageProgress(unit), 1)}%
+                      </b>
+                    </header>
+                    <UnitMetrics
+                      unit={unit}
+                      tone={(index % 2 ? 'violet' : 'green') as DashboardTone}
+                    />
+                  </article>
+                ))}
+              </div>
+            </DashboardSection>
+          )}
 
-      {!!departments.length && <DashboardSection id="departments" eyebrow="PHÒNG BAN" title="Kết quả theo đơn vị phụ trách" description="Mỗi ô hiển thị MTD, MP, MTG và tỷ lệ hoàn thành từ dữ liệu nhập hằng ngày." tone="green" style={{ ...layoutStyle(dashboardLayout, 'finance-summary'), order: 20 }}>
-        <div className="kpi-executive-unit-sections">{departments.map((unit, index) => <article key={unit.id}><header><div><span>PHÒNG BAN</span><h3>{unit.name}</h3></div><b>{number(averageProgress(unit))}%</b></header><UnitMetrics unit={unit} tone={(index % 2 ? 'violet' : 'green') as DashboardTone}/></article>)}</div>
-      </DashboardSection>}
+          {!!regions.length && (
+            <DashboardSection
+              id="regions"
+              eyebrow="KINH DOANH THEO KHU VỰC"
+              title="So sánh kết quả kinh doanh Ba miền"
+              description="Biểu đồ cột trực quan và bảng đối chiếu chi tiết từng khu vực."
+              tone="violet"
+              style={{ ...layoutStyle(dashboardLayout, 'sales-summary'), order: 30 }}
+            >
+              <UnitPerformanceBoard units={regions} title="Khu vực" />
+            </DashboardSection>
+          )}
 
-      {!!regions.length && <DashboardSection id="regions" eyebrow="KINH DOANH THEO KHU VỰC" title="MTD của ba miền" tone="violet" style={{ ...layoutStyle(dashboardLayout, 'sales-summary'), order: 30 }}><article className="executive-widget"><OperationsTable units={regions} title="Khu vực"/></article></DashboardSection>}
-      {!!vehicles.length && <DashboardSection id="vehicles" eyebrow="ĐỘI XE BỒN" title="Hiệu suất vận tải" tone="amber" style={{ order: 100 }}><article className="executive-widget"><OperationsTable units={vehicles} title="Phương tiện"/></article></DashboardSection>}
-      {!!stations.length && <DashboardSection id="stations" eyebrow="CỬA HÀNG XĂNG DẦU" title="Kết quả CHXD" tone="cyan" style={{ ...layoutStyle(dashboardLayout, 'people-summary'), order: 40 }}><article className="executive-widget"><OperationsTable units={stations} title="Cửa hàng"/></article></DashboardSection>}
+          {!!stations.length && (
+            <DashboardSection
+              id="stations"
+              eyebrow="HỆ THỐNG BÁN LẺ"
+              title="Hiệu suất các Cửa hàng Xăng dầu (CHXD)"
+              description="Xếp hạng tỷ lệ hoàn thành, biểu đồ cột sản lượng/doanh thu và quỹ thưởng từng CHXD."
+              tone="cyan"
+              style={{ ...layoutStyle(dashboardLayout, 'people-summary'), order: 40 }}
+            >
+              <UnitPerformanceBoard units={stations} title="Cửa hàng" />
+            </DashboardSection>
+          )}
 
-      <footer className="executive-footer" style={{ order: 110 }}><Gauge size={17}/><span>Số liệu nguồn theo ngày → công thức KPI → kết quả dashboard; không nhập trực tiếp kết quả cuối.</span><b>Quỹ thực tế {money(data?.totalActualFund ?? 0)} / {money(data?.totalAllocatedFund ?? 0)}</b></footer>
-    </>}
-  </div>;
+          {!!vehicles.length && (
+            <DashboardSection
+              id="vehicles"
+              eyebrow="ĐỘI XE VẬN TẢI"
+              title="Năng suất vận hành Đội xe bồn"
+              description="Đối chiếu sản lượng vận chuyển, quãng đường và hiệu suất từng phương tiện."
+              tone="amber"
+              style={{ order: 100 }}
+            >
+              <UnitPerformanceBoard units={vehicles} title="Phương tiện" />
+            </DashboardSection>
+          )}
+
+          <footer className="executive-footer" style={{ order: 110 }}>
+            <Gauge size={18} />
+            <span>
+              Chuỗi dữ liệu chuẩn: Số liệu nhập hằng ngày → Công thức hệ thống → Kết quả MTD & quỹ thưởng tự động.
+            </span>
+            <b>
+              Quỹ thực tế {money(data?.totalActualFund ?? 0)} / {money(data?.totalAllocatedFund ?? 0)}
+            </b>
+          </footer>
+        </>
+      )}
+    </div>
+  );
 }

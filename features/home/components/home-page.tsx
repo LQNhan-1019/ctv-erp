@@ -1,5 +1,5 @@
 'use client';
-import { CalendarDays, Check, ChevronRight, Clock3, Database, LayoutDashboard, Plug, ShieldCheck, Target, Users, UserRound, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarDays, Check, ChevronRight, Clock3, Database, LayoutDashboard, Plug, ShieldCheck, Target, Users, UserRound, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/features/auth/context/auth-context';
@@ -8,6 +8,7 @@ import type { Employee } from '@/features/hr/types/hr';
 type Entry = { permission?: string; href: string; label: string; detail: string; icon: LucideIcon };
 const entries: Entry[] = [
   { permission:'PERFORMANCE.DASHBOARD.VIEW', href:'/dashboard', label:'Dashboard điều hành', detail:'Theo dõi kết quả và tiến độ mục tiêu', icon:LayoutDashboard },
+  { permission:'PERFORMANCE.RESULTS.VIEW', href:'/performance/results', label:'Dashboard KPI & thưởng', detail:'Kết quả lũy kế và quỹ thưởng theo ngày', icon:BarChart3 },
   { permission:'PERFORMANCE.GOAL.VIEW', href:'/performance/goals', label:'Mục tiêu KPI / OKR', detail:'Quản lý mục tiêu được giao', icon:Target },
   { permission:'HR.VIEW', href:'/hr/employees', label:'Nhân sự & phòng ban', detail:'Thông tin nhân viên và tổ chức', icon:Users },
   { permission:'HR.ATTENDANCE.VIEW', href:'/hr/attendance', label:'Chấm công', detail:'Ca làm việc, bảng công và ngoại lệ', icon:Clock3 },
